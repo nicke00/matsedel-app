@@ -185,6 +185,7 @@ function schedulePush() {
   pushTimer = setTimeout(() => syncNow().catch(() => {}), 800);
 }
 
+let lastError = '';
 export function syncNow(fullReplace = false) {
   if (!meta.household || !meta.session) return Promise.resolve();
   if (running) return running;
@@ -237,8 +238,9 @@ export function syncNow(fullReplace = false) {
       for (const f of touched) await local.set(f, fromMirror(f));
       onRemote([...touched]);
     }
+    lastError = '';
     onStatus();
-  })().finally(() => { running = null; });
+  })().catch((e) => { lastError = e.message || String(e); onStatus(); throw e; }).finally(() => { running = null; });
   return running;
 }
 
@@ -261,6 +263,8 @@ export function syncState() {
     household: meta.household || null,
     pending: Object.keys(meta.dirty).length,
     lastSync: meta.lastSync || null,
+    error: lastError,
+    online: navigator.onLine !== false,
   };
 }
 

@@ -861,8 +861,7 @@ async function shareList() {
 function openSettings() {
   openSheet(`
     <h2>Inställningar</h2>
-    ${sync.syncConfigured ? `<div class="section-title"><span>Hushåll och synk</span></div>
-    <button class="btn block" id="hh">${esc(syncLabel())}</button>` : ''}
+    ${sync.syncConfigured ? `<div class="section-title"><span>Hushåll och synk</span></div>${syncStatusHtml()}` : ''}
     <div class="section-title"><span>Utseende</span></div>
     <div class="seg theme-seg" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" class="${(localStorage.getItem('matsedel.theme') || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="hint">Auto följer telefonens inställning.</p>
@@ -878,6 +877,7 @@ function openSettings() {
   `, (sheet) => {
     const hh = $('#hh', sheet);
     if (hh) hh.onclick = openHousehold;
+    bindSyncStatus(sheet);
     $('#themeSeg', sheet).onclick = (e) => {
       const btn = e.target.closest('button[data-theme]');
       if (!btn) return;
@@ -910,6 +910,58 @@ function openSettings() {
 }
 
 // ---------- Hushåll och synk ----------
+function syncStatusText(st) {
+  if (!st.online) return { ok: false, text: 'Offline. Ändringar synkas när nätet är tillbaka' + (st.pending ? ` (${st.pending} väntar)` : '') + '.' };
+  if (st.error) return { ok: false, text: 'Synken misslyckades: ' + st.error };
+  if (st.pending) return { ok: true, text: `${st.pending} ändringar väntar på att skickas…` };
+  if (!st.lastSync) return { ok: true, text: 'Synkar…' };
+  const d = new Date(st.lastSync);
+  const time = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+  return { ok: true, text: `Synkad ${d.toDateString() === new Date().toDateString() ? 'kl. ' + time : d.toLocaleDateString('sv-SE') + ' ' + time}` };
+}
+
+// Statusruta i Inställningar: visar tydligt om kontot och hushållet är kopplade
+function syncStatusHtml() {
+  const st = sync.syncState();
+  if (!st.loggedIn) return '<button class="btn block" id="hh">Dela med hushållet: logga in</button><p class="hint">Inte inloggad. Allt sparas bara i den här telefonen.</p>';
+  const who = `<p style="margin:0 0 4px"><b>✓ Inloggad</b> som ${esc(st.email)}</p>`;
+  if (!st.household) return `<div class="card">${who}<p class="hint" style="margin:0">Inget hushåll kopplat än. Skapa ett eller gå med med en kod för att synka med andra.</p></div>
+    <button class="btn block" id="hh">Skapa eller gå med i hushåll</button>
+    <div class="actions"><button class="btn" id="sOut">Logga ut</button></div>`;
+  const s = syncStatusText(st);
+  return `<div class="card">${who}
+    <p style="margin:0 0 4px">Hushåll: <b>${esc(st.household.name)}</b></p>
+    <p style="margin:0 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">Inbjudningskod: <b style="letter-spacing:.12em">${esc(st.household.invite_code)}</b> <button type="button" class="chip small" id="sCopy">Kopiera</button></p>
+    <p class="${s.ok ? 'hint' : 'error'}" id="sStatus" style="margin:0">${s.ok ? '<span style="color:var(--green)">● </span>' : ''}${esc(s.text)}</p>
+  </div>
+  <div class="actions"><button class="btn" id="sOut">Logga ut</button><button class="btn danger" id="sLeave">Lämna hushållet</button><button class="btn primary" id="sNow">Synka nu</button></div>`;
+}
+
+function bindSyncStatus(sheet) {
+  const st = sync.syncState();
+  const out = $('#sOut', sheet);
+  if (out) out.onclick = async () => {
+    if (!(await confirmSheet('Logga ut? Datan finns kvar i telefonen men synkas inte längre.', 'Logga ut'))) return openSettings();
+    await sync.logout(); toast('Utloggad'); openSettings();
+  };
+  const leave = $('#sLeave', sheet);
+  if (leave) leave.onclick = async () => {
+    if (!(await confirmSheet('Lämna hushållet? Datan finns kvar i telefonen men delas inte längre.', 'Lämna'))) return openSettings();
+    try { await sync.leaveHousehold(); toast('Du har lämnat hushållet'); } catch (err) { toast('Kunde inte lämna: ' + err.message); }
+    openSettings();
+  };
+  const copy = $('#sCopy', sheet);
+  if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(st.household.invite_code); toast('Koden kopierad'); } catch { toast('Koden är ' + st.household.invite_code); }
+  };
+  const now = $('#sNow', sheet);
+  if (now) now.onclick = async () => {
+    now.disabled = true; now.textContent = 'Synkar…';
+    try { await sync.syncNow(); toast('Synkat'); } catch { /* visas i statusraden */ }
+    if ($('#sNow')) openSettings();
+  };
+}
+
 function syncLabel() {
   const st = sync.syncState();
   if (!st.loggedIn) return 'Dela med hushållet: logga in';
