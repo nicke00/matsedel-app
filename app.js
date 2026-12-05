@@ -1,0 +1,626 @@
+import { storage } from './storage.js';
+import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
+import { importFromUrl, parseRecipeFromHtml } from './importer.js';
+
+const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
+const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
+
+const state = {
+  tab: 'recipes',
+  query: '',
+  recipes: [],
+  plan: { days: [[], [], [], [], [], [], []] }, // per dag: [{ id, recipeId, servings }]
+  shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
+  settings: { proxy: '' },
+};
+
+const $ = (s, el = document) => el.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const recipeById = (id) => state.recipes.find((r) => r.id === id);
+
+const ICON = {
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>',
+};
+
+// ---------- Lagring ----------
+async function load() {
+  state.recipes = await storage.get('recipes', []);
+  state.plan = await storage.get('plan', state.plan);
+  state.shop = await storage.get('shop', state.shop);
+  state.settings = await storage.get('settings', state.settings);
+  if (!state.recipes.length && !(await storage.get('seeded', false))) {
+    state.recipes = [exampleRecipe()];
+    await storage.set('seeded', true);
+    await save('recipes');
+  }
+}
+const save = (key) => storage.set(key, state[key]);
+
+function exampleRecipe() {
+  return {
+    id: uid(), name: 'Krämig kycklinggryta (exempel)', servings: 4, image: '', sourceUrl: '',
+    ingredients: [
+      '600 g kycklingfilé', '1 gul lök', '2 vitlöksklyftor', '2 dl matlagningsgrädde',
+      '1 dl vatten', '1 msk kycklingfond', '2 tsk paprikapulver', '1 msk smör', '4 dl ris',
+    ].map(parseIngredientLine),
+    instructions: '1. Koka riset enligt förpackningen.\n2. Skär kycklingen i bitar och bryn i smör. Salta och peppra.\n3. Hacka lök och vitlök och fräs med.\n4. Tillsätt grädde, vatten, fond och paprika. Låt puttra 10 min.',
+    createdAt: Date.now(),
+  };
+}
+
+// ---------- Allmänt UI ----------
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), 2600);
+}
+
+function openSheet(html, onMount) {
+  const sheet = $('#sheet');
+  sheet.innerHTML = '<div class="grab"></div>' + html;
+  sheet.hidden = false;
+  $('#backdrop').hidden = false;
+  sheet.scrollTop = 0;
+  onMount && onMount(sheet);
+}
+function closeSheet() {
+  $('#sheet').hidden = true;
+  $('#backdrop').hidden = true;
+  $('#sheet').innerHTML = '';
+}
+$('#backdrop').addEventListener('click', closeSheet);
+
+function confirmSheet(question, okLabel = 'Ja') {
+  return new Promise((resolve) => {
+    openSheet(`<h2>${esc(question)}</h2>
+      <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="yes">${esc(okLabel)}</button></div>`,
+    (sheet) => {
+      $('#no', sheet).onclick = () => { closeSheet(); resolve(false); };
+      $('#yes', sheet).onclick = () => { closeSheet(); resolve(true); };
+    });
+  });
+}
+
+function setTab(tab) {
+  state.tab = tab;
+  sessionStorage.setItem('matsedel.tab', tab);
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  render();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+function render() {
+  const view = $('#view');
+  const actions = $('#topActions');
+  document.querySelector('.fab')?.remove();
+  if (state.tab === 'recipes') {
+    $('#title').textContent = 'Recept';
+    actions.innerHTML = `<button class="icon-btn" id="settingsBtn" aria-label="Inställningar">${ICON.gear}</button>`;
+    $('#settingsBtn').onclick = openSettings;
+    renderRecipes(view);
+  } else if (state.tab === 'week') {
+    $('#title').textContent = 'Veckans mat';
+    actions.innerHTML = '';
+    renderWeek(view);
+  } else {
+    $('#title').textContent = 'Inköpslista';
+    actions.innerHTML = `<button class="icon-btn" id="shareBtn" aria-label="Dela listan">${ICON.share}</button>`;
+    $('#shareBtn').onclick = shareList;
+    renderShop(view);
+  }
+  updateBadge();
+}
+
+// ---------- Recept ----------
+function plannedDays(recipeId) {
+  return state.plan.days.map((d, i) => (d.some((m) => m.recipeId === recipeId) ? i : -1)).filter((i) => i >= 0);
+}
+
+function renderRecipes(view) {
+  const q = state.query.toLowerCase();
+  const list = state.recipes
+    .filter((r) => !q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+
+  view.innerHTML = `
+    <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
+    ${list.length ? list.map((r) => {
+      const days = plannedDays(r.id);
+      return `<div class="card recipe-item" data-id="${r.id}">
+        <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : '🍲'}</div>
+        <div class="meta">
+          <h3>${esc(r.name)}</h3>
+          <p>${r.servings} portioner · ${r.ingredients.length} ingredienser</p>
+          ${days.length ? `<div class="days-mini">${days.map((d) => `<span>${DAYS_SHORT[d]}</span>`).join('')}</div>` : ''}
+        </div>
+        <button class="btn small" data-plan="${r.id}">Planera</button>
+      </div>`;
+    }).join('') : `<div class="empty"><div class="big">📖</div><p>${q ? 'Inga recept matchar sökningen.' : 'Inga recept än. Lägg till ditt första!'}</p></div>`}
+  `;
+  const search = $('.search', view);
+  search.oninput = () => {
+    state.query = search.value;
+    const pos = search.selectionStart;
+    renderRecipes(view);
+    const s = $('.search', view); s.focus(); s.setSelectionRange(pos, pos);
+  };
+  view.querySelectorAll('.recipe-item').forEach((el) => {
+    el.onclick = (e) => {
+      if (e.target.closest('[data-plan]')) return openDayPicker(e.target.closest('[data-plan]').dataset.plan);
+      openRecipe(el.dataset.id);
+    };
+  });
+
+  const fab = document.createElement('button');
+  fab.className = 'fab';
+  fab.textContent = '+ Nytt recept';
+  fab.onclick = openAddChoice;
+  document.body.appendChild(fab);
+}
+
+function openAddChoice() {
+  openSheet(`
+    <h2>Lägg till recept</h2>
+    <label class="field">Importera från länk
+      <input id="impUrl" type="url" inputmode="url" placeholder="https://www.ica.se/recept/..." autocomplete="off">
+    </label>
+    <button class="btn primary block" id="impBtn">${ICON.link.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Hämta recept</button>
+    <div class="error" id="impErr" hidden></div>
+    <p class="hint">Fungerar med de flesta receptsajter (ICA, Köket, Arla, Coop m.fl.) som märker upp sina recept enligt schema.org.</p>
+    <div class="section-title"><span>eller</span></div>
+    <button class="btn block" id="manualBtn">Skriv in manuellt</button>
+  `, (sheet) => {
+    const urlIn = $('#impUrl', sheet);
+    $('#manualBtn', sheet).onclick = () => openEditor();
+    $('#impBtn', sheet).onclick = async () => {
+      const err = $('#impErr', sheet);
+      const btn = $('#impBtn', sheet);
+      const url = urlIn.value.trim();
+      if (!url) return urlIn.focus();
+      err.hidden = true;
+      btn.disabled = true; btn.textContent = 'Hämtar…';
+      try {
+        const r = await importFromUrl(url, state.settings.proxy);
+        openEditor({ ...r, id: null }, true);
+        toast('Receptet hämtades. Kontrollera och spara.');
+      } catch (e) {
+        err.innerHTML = `${esc(e.message)}. <a href="#" id="pasteHtml">Klistra in sidans källkod istället</a>`;
+        err.hidden = false;
+        $('#pasteHtml', sheet).onclick = (ev) => { ev.preventDefault(); openPasteHtml(url); };
+        btn.disabled = false; btn.textContent = 'Försök igen';
+      }
+    };
+  });
+}
+
+function openPasteHtml(url) {
+  openSheet(`
+    <h2>Klistra in källkod</h2>
+    <p class="hint">Om hämtningen misslyckas: öppna receptsidan i en dator-webbläsare, välj "Visa källkod", markera allt och klistra in här.</p>
+    <label class="field">Sidans HTML<textarea id="html"></textarea></label>
+    <div class="error" id="err" hidden></div>
+    <div class="actions"><button class="btn" id="cancel">Avbryt</button><button class="btn primary" id="go">Läs in</button></div>
+  `, (sheet) => {
+    $('#cancel', sheet).onclick = closeSheet;
+    $('#go', sheet).onclick = () => {
+      try {
+        const r = parseRecipeFromHtml($('#html', sheet).value, url);
+        openEditor({ ...r, id: null }, true);
+      } catch (e) {
+        $('#err', sheet).textContent = e.message; $('#err', sheet).hidden = false;
+      }
+    };
+  });
+}
+
+function openRecipe(id) {
+  const r = recipeById(id);
+  if (!r) return;
+  const days = plannedDays(id);
+  openSheet(`
+    <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
+    <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
+    <button class="btn primary block" id="plan">Välj dagar</button>
+    <div class="section-title"><span>Ingredienser</span></div>
+    <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
+    ${r.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(r.instructions)}</div>` : ''}
+    ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
+    <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="edit">Redigera</button></div>
+  `, (sheet) => {
+    $('#plan', sheet).onclick = () => openDayPicker(id);
+    $('#edit', sheet).onclick = () => openEditor(r);
+    $('#del', sheet).onclick = async () => {
+      if (!(await confirmSheet(`Ta bort "${r.name}"?`, 'Ta bort'))) return openRecipe(id);
+      state.recipes = state.recipes.filter((x) => x.id !== id);
+      state.plan.days = state.plan.days.map((d) => d.filter((m) => m.recipeId !== id));
+      await save('recipes'); await save('plan');
+      closeSheet(); render(); toast('Receptet togs bort');
+    };
+  });
+}
+
+const UNIT_CHOICES = ['st', 'g', 'kg', 'dl', 'l', 'ml', 'msk', 'tsk', 'krm', 'förp', 'burk', 'klyfta', 'knippe', 'kruka', 'nypa'];
+
+// Föreslå enhet utifrån ingrediensens namn (enkla nyckelord, första träff vinner)
+const UNIT_HINTS = [
+  [/mjölk|grädde|filmjölk|yoghurt|vatten|buljong|fond|vin|juice|mjöl|socker|ris|havregryn|ströbröd|crème|creme|kokosmjölk|passerade/, 'dl'],
+  [/olja|soja|vinäger|ättika|sirap|honung|senap|ketchup|tomatpuré|majonnäs/, 'msk'],
+  [/salt|peppar|paprikapulver|kanel|spiskummin|curry|oregano|timjan|basilika|chili|bakpulver|vanilj|ingefära|krydd|kardemumma|muskot/, 'tsk'],
+  [/färs|kyckling|fläsk|biff|kött|lax|torsk|fisk|räkor|bacon|korv|skinka|ost|smör|potatis|pasta|spagetti|makaron|nudlar|bönor|linser|morötter|spenat/, 'g'],
+  [/krossade tomater|kokosmjölk|majs|kikärtor/, 'förp'],
+  [/vitlök/, 'klyfta'],
+  [/dill|persilja|gräslök|koriander/, 'knippe'],
+];
+function suggestUnit(name) {
+  const n = name.toLowerCase();
+  for (const [re, unit] of UNIT_HINTS) if (re.test(n)) return unit;
+  return 'st';
+}
+
+function ingRowHtml(i = { amount: null, unit: '', name: '' }) {
+  const unit = i.unit || 'st';
+  const opts = UNIT_CHOICES.includes(unit) ? UNIT_CHOICES : [unit, ...UNIT_CHOICES];
+  return `<div class="ing-row">
+    <input inputmode="decimal" placeholder="Mängd" value="${i.amount != null ? esc(formatAmount(i.amount)) : ''}" data-f="amount">
+    <select data-f="unit" aria-label="Enhet"${i.name ? ' data-touched="1"' : ''}>${opts.map((u) => `<option${u === unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+    <input placeholder="Ingrediens" value="${esc(i.name)}" data-f="name">
+    <button type="button" aria-label="Ta bort rad">×</button>
+  </div>`;
+}
+
+function openEditor(recipe, isImport = false) {
+  const r = recipe || { id: null, name: '', servings: 4, ingredients: [], instructions: '', sourceUrl: '', image: '' };
+  const rows = r.ingredients.length ? r.ingredients : [undefined, undefined, undefined];
+  openSheet(`
+    <h2>${r.id ? 'Redigera recept' : isImport ? 'Importerat recept' : 'Nytt recept'}</h2>
+    <label class="field">Namn<input id="name" value="${esc(r.name)}" placeholder="T.ex. Lasagne"></label>
+    <label class="field">Portioner<input id="servings" type="number" inputmode="numeric" min="1" value="${r.servings}"></label>
+    <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Ingredienser</div>
+    <div id="ings">${rows.map(ingRowHtml).join('')}</div>
+    <div class="row"><button class="btn small" id="addIng">+ Rad</button><button class="btn small" id="pasteIng">Klistra in lista</button></div>
+    <div id="pasteBox" hidden>
+      <label class="field">Klistra in ingredienser, en per rad<textarea id="pasteText" placeholder="2 dl mjölk&#10;1 gul lök&#10;500 g köttfärs"></textarea></label>
+      <button class="btn small primary" id="pasteOk">Lägg till raderna</button>
+    </div>
+    <p class="hint">Tips: med "Klistra in lista" kan du klistra in flera rader som "2 dl mjölk".</p>
+    <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
+    <label class="field">Länk (valfritt)<input id="sourceUrl" type="url" value="${esc(r.sourceUrl)}"></label>
+    <div class="error" id="err" hidden></div>
+    <div class="actions"><button class="btn" id="cancel">Avbryt</button><button class="btn primary" id="save">Spara</button></div>
+  `, (sheet) => {
+    const ings = $('#ings', sheet);
+    const bindRemove = () => ings.querySelectorAll('.ing-row').forEach((row) => {
+      row.querySelector('button').onclick = () => row.remove();
+      const sel = row.querySelector('[data-f=unit]');
+      sel.onchange = () => (sel.dataset.touched = '1');
+      // föreslå enhet medan man skriver, tills man själv valt enhet
+      row.querySelector('[data-f=name]').oninput = (e) => { if (!sel.dataset.touched) sel.value = suggestUnit(e.target.value); };
+    });
+    bindRemove();
+    $('#addIng', sheet).onclick = () => {
+      ings.insertAdjacentHTML('beforeend', ingRowHtml()); bindRemove();
+      ings.lastElementChild.querySelector('[data-f=amount]').focus();
+    };
+    $('#pasteIng', sheet).onclick = () => {
+      $('#pasteBox', sheet).hidden = false;
+      $('#pasteText', sheet).focus();
+    };
+    $('#pasteOk', sheet).onclick = () => {
+      const text = $('#pasteText', sheet).value;
+      $('#pasteBox', sheet).hidden = true;
+      $('#pasteText', sheet).value = '';
+      if (!text.trim()) return;
+      // ta bort tomma rader innan nya läggs till
+      ings.querySelectorAll('.ing-row').forEach((row) => { if (!row.querySelector('[data-f=name]').value.trim()) row.remove(); });
+      text.split(/\n+/).map(parseIngredientLine).filter(Boolean).forEach((i) => ings.insertAdjacentHTML('beforeend', ingRowHtml(i)));
+      bindRemove();
+    };
+    $('#cancel', sheet).onclick = closeSheet;
+    $('#save', sheet).onclick = async () => {
+      const name = $('#name', sheet).value.trim();
+      if (!name) { const e = $('#err', sheet); e.textContent = 'Receptet behöver ett namn.'; e.hidden = false; return; }
+      const ingredients = [...ings.querySelectorAll('.ing-row')].map((row) => {
+        const amountRaw = row.querySelector('[data-f=amount]').value.trim();
+        const parsed = amountRaw ? parseIngredientLine(amountRaw + ' x') : null;
+        return {
+          amount: parsed ? parsed.amount : null,
+          unit: row.querySelector('[data-f=unit]').value.trim(),
+          name: row.querySelector('[data-f=name]').value.trim(),
+        };
+      }).filter((i) => i.name);
+      const data = {
+        ...r,
+        name,
+        servings: Math.max(1, parseInt($('#servings', sheet).value, 10) || 4),
+        ingredients,
+        instructions: $('#instructions', sheet).value.trim(),
+        sourceUrl: $('#sourceUrl', sheet).value.trim(),
+      };
+      if (r.id) {
+        state.recipes = state.recipes.map((x) => (x.id === r.id ? data : x));
+      } else {
+        data.id = uid(); data.createdAt = Date.now();
+        state.recipes.push(data);
+      }
+      await save('recipes');
+      closeSheet(); render(); toast('Receptet sparades');
+    };
+  });
+}
+
+function openDayPicker(recipeId) {
+  const r = recipeById(recipeId);
+  const on = new Set(plannedDays(recipeId));
+  openSheet(`
+    <h2>Vilka dagar?</h2>
+    <p class="hint">${esc(r.name)} · tryck på dagarna du vill laga den</p>
+    <div class="day-chips">${DAYS_SHORT.map((d, i) => `<button class="day-chip ${on.has(i) ? 'on' : ''}" data-d="${i}">${d}</button>`).join('')}</div>
+    <div class="actions"><button class="btn primary" id="done">Klar</button></div>
+  `, (sheet) => {
+    sheet.querySelectorAll('.day-chip').forEach((b) => {
+      b.onclick = async () => {
+        const d = +b.dataset.d;
+        if (on.has(d)) {
+          on.delete(d);
+          state.plan.days[d] = state.plan.days[d].filter((m) => m.recipeId !== recipeId);
+        } else {
+          on.add(d);
+          state.plan.days[d].push({ id: uid(), recipeId, servings: r.servings });
+        }
+        b.classList.toggle('on', on.has(d));
+        await save('plan');
+        updateBadge();
+      };
+    });
+    $('#done', sheet).onclick = () => { closeSheet(); render(); };
+  });
+}
+
+// ---------- Vecka ----------
+function weekDates() {
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  return DAYS.map((_, i) => { const d = new Date(monday); d.setDate(monday.getDate() + i); return d; });
+}
+
+function renderWeek(view) {
+  const dates = weekDates();
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const count = state.plan.days.reduce((n, d) => n + d.length, 0);
+  view.innerHTML = DAYS.map((day, i) => `
+    <div class="day ${i === todayIdx ? 'today' : ''}">
+      <div class="day-head">
+        <h3>${day}<small>${dates[i].getDate()}/${dates[i].getMonth() + 1}</small></h3>
+        <button class="add-meal" data-add="${i}">+ Lägg till</button>
+      </div>
+      ${state.plan.days[i].map((m) => {
+        const r = recipeById(m.recipeId);
+        if (!r) return '';
+        return `<div class="meal">
+          <span class="name" data-open="${r.id}">${esc(r.name)}</span>
+          <span class="portions">
+            <button class="stepper" data-step="-1" data-day="${i}" data-m="${m.id}" aria-label="Färre portioner">−</button>
+            ${m.servings} p
+            <button class="stepper" data-step="1" data-day="${i}" data-m="${m.id}" aria-label="Fler portioner">+</button>
+          </span>
+          <button class="stepper" data-remove="${m.id}" data-day="${i}" aria-label="Ta bort">×</button>
+        </div>`;
+      }).join('')}
+    </div>`).join('') + (count ? '<button class="btn block danger" id="clearWeek">Töm veckan</button>' : '');
+
+  view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openRecipePicker(+b.dataset.add)));
+  view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openRecipe(b.dataset.open)));
+  view.querySelectorAll('[data-step]').forEach((b) => (b.onclick = async () => {
+    const m = state.plan.days[+b.dataset.day].find((x) => x.id === b.dataset.m);
+    m.servings = Math.max(1, m.servings + +b.dataset.step);
+    await save('plan'); render();
+  }));
+  view.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
+    const d = +b.dataset.day;
+    state.plan.days[d] = state.plan.days[d].filter((x) => x.id !== b.dataset.remove);
+    await save('plan'); render();
+  }));
+  const clear = $('#clearWeek', view);
+  if (clear) clear.onclick = async () => {
+    if (!(await confirmSheet('Töm hela veckans matsedel och inköpslistan?', 'Töm'))) return;
+    state.plan.days = [[], [], [], [], [], [], []];
+    state.shop = { status: {}, extras: [] };
+    await save('plan'); await save('shop'); render();
+  };
+}
+
+function openRecipePicker(day) {
+  const list = [...state.recipes].sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+  openSheet(`
+    <h2>${DAYS[day]}</h2>
+    <input class="search" type="search" placeholder="Sök recept">
+    <div id="pick">${list.map((r) => `<button class="picker-item" data-id="${r.id}" data-n="${esc(r.name.toLowerCase())}"><span>${esc(r.name)}</span><span>+</span></button>`).join('') || '<p class="empty">Lägg till recept under fliken Recept först.</p>'}</div>
+  `, (sheet) => {
+    $('.search', sheet).oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      sheet.querySelectorAll('.picker-item').forEach((b) => (b.hidden = !b.dataset.n.includes(q)));
+    };
+    sheet.querySelectorAll('.picker-item').forEach((b) => (b.onclick = async () => {
+      const r = recipeById(b.dataset.id);
+      state.plan.days[day].push({ id: uid(), recipeId: r.id, servings: r.servings });
+      await save('plan'); closeSheet(); render();
+    }));
+  });
+}
+
+// ---------- Inköp ----------
+function shoppingItems() {
+  const items = [];
+  state.plan.days.forEach((d) => d.forEach((m) => {
+    const r = recipeById(m.recipeId);
+    if (!r) return;
+    const f = m.servings / (r.servings || 1);
+    r.ingredients.forEach((i) => items.push({ ...i, amount: i.amount != null ? i.amount * f : null, recipe: r.name }));
+  }));
+  return mergeIngredients(items);
+}
+const statusOf = (key) => state.shop.status[key] || 'buy';
+
+function updateBadge() {
+  const n = shoppingItems().filter((i) => statusOf(i.key) === 'buy').length + state.shop.extras.filter((e) => !e.have).length;
+  const b = $('#shopBadge');
+  b.textContent = n; b.hidden = !n;
+}
+
+function shopRow(it) {
+  const st = statusOf(it.key);
+  const amount = [formatAmount(it.amount), it.unit].filter(Boolean).join(' ');
+  return `<div class="shop-row ${st}">
+    <div class="txt"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${esc(it.recipes.join(', '))}</small></div>
+    <div class="seg" data-key="${esc(it.key)}">
+      <button class="buy ${st === 'buy' ? 'on' : ''}" data-s="buy">Handla</button>
+      <button class="have ${st === 'have' ? 'on' : ''}" data-s="have">Har hemma</button>
+    </div>
+  </div>`;
+}
+
+function renderShop(view) {
+  const items = shoppingItems();
+  const buy = items.filter((i) => statusOf(i.key) === 'buy');
+  const have = items.filter((i) => statusOf(i.key) === 'have');
+  const extras = state.shop.extras;
+  if (!items.length && !extras.length) {
+    view.innerHTML = `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
+    bindExtra(view);
+    return;
+  }
+  view.innerHTML = `
+    <div class="summary">
+      <div class="pill buy">${buy.length + extras.filter((e) => !e.have).length} att handla</div>
+      <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>
+    </div>
+    ${buy.length ? `<div class="section-title"><span>Att handla</span></div><div class="card">${buy.map(shopRow).join('')}</div>` : ''}
+    ${extras.length ? `<div class="section-title"><span>Övrigt</span></div><div class="card">${extras.map((e) => `
+      <div class="shop-row ${e.have ? 'have' : 'buy'}">
+        <div class="txt"><b>${esc(e.name)}</b></div>
+        <div class="seg" data-extra="${e.id}">
+          <button class="buy ${!e.have ? 'on' : ''}" data-s="buy">Handla</button>
+          <button class="have ${e.have ? 'on' : ''}" data-s="have">Har hemma</button>
+        </div>
+        <button class="stepper" data-del-extra="${e.id}" aria-label="Ta bort">×</button>
+      </div>`).join('')}</div>` : ''}
+    ${extraForm()}
+    ${have.length ? `<div class="section-title"><span>Har hemma</span></div><div class="card">${have.map(shopRow).join('')}</div>` : ''}
+    <div class="actions"><button class="btn primary" id="share2">${ICON.share.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Dela inköpslistan</button></div>
+  `;
+  view.querySelectorAll('.seg[data-key] button').forEach((b) => (b.onclick = async () => {
+    state.shop.status[b.parentElement.dataset.key] = b.dataset.s;
+    await save('shop'); render();
+  }));
+  view.querySelectorAll('.seg[data-extra] button').forEach((b) => (b.onclick = async () => {
+    const e = state.shop.extras.find((x) => x.id === b.parentElement.dataset.extra);
+    e.have = b.dataset.s === 'have';
+    await save('shop'); render();
+  }));
+  view.querySelectorAll('[data-del-extra]').forEach((b) => (b.onclick = async () => {
+    state.shop.extras = state.shop.extras.filter((x) => x.id !== b.dataset.delExtra);
+    await save('shop'); render();
+  }));
+  $('#share2', view).onclick = shareList;
+  bindExtra(view);
+}
+
+function extraForm() {
+  return `<form class="add-extra" id="extraForm"><input id="extraIn" placeholder="Lägg till vara, t.ex. kaffe" autocomplete="off"><button class="btn primary">Lägg till</button></form>`;
+}
+function bindExtra(view) {
+  $('#extraForm', view).onsubmit = async (e) => {
+    e.preventDefault();
+    const v = $('#extraIn', view).value.trim();
+    if (!v) return;
+    state.shop.extras.push({ id: uid(), name: v, have: false });
+    await save('shop'); render();
+    $('#extraIn').focus();
+  };
+}
+
+// Text-export: förberett för steg 2 (ICA-appen m.fl. tar emot inklistrad text)
+export function shoppingListText() {
+  const lines = shoppingItems()
+    .filter((i) => statusOf(i.key) === 'buy')
+    .map((i) => [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' '));
+  state.shop.extras.filter((e) => !e.have).forEach((e) => lines.push(e.name));
+  return lines.join('\n');
+}
+
+async function shareList() {
+  const text = shoppingListText();
+  if (!text) return toast('Inget att handla just nu');
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Inköpslista', text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('Listan kopierades. Klistra in den där du vill.'); }
+  catch {
+    openSheet(`<h2>Inköpslista</h2><p class="hint">Markera texten och kopiera.</p>
+      <label class="field"><textarea readonly style="min-height:260px">${esc(text)}</textarea></label>
+      <div class="actions"><button class="btn" id="close">Stäng</button></div>`,
+    (sheet) => { $('#close', sheet).onclick = closeSheet; $('textarea', sheet).select(); });
+  }
+}
+
+// ---------- Inställningar / backup ----------
+function openSettings() {
+  openSheet(`
+    <h2>Inställningar</h2>
+    <div class="section-title"><span>Säkerhetskopia</span></div>
+    <p class="hint">Allt sparas bara i den här telefonen. Spara en kopia ibland, eller för att flytta till en annan enhet.</p>
+    <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
+    <div class="section-title"><span>Avancerat</span></div>
+    <label class="field">Egen proxy för receptimport (valfritt)
+      <input id="proxy" placeholder="https://min-proxy.workers.dev/?url={url}" value="${esc(state.settings.proxy)}">
+    </label>
+    <p class="hint">Lämna tomt för att använda gratis publika proxyer.</p>
+    <div class="actions"><button class="btn primary" id="saveSet">Spara</button></div>
+  `, (sheet) => {
+    $('#exp', sheet).onclick = async () => {
+      const dump = await storage.exportAll();
+      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `matsedel-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    $('#imp', sheet).onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        await storage.importAll(JSON.parse(await file.text()));
+        await load(); closeSheet(); render(); toast('Säkerhetskopian lästes in');
+      } catch (err) { toast('Kunde inte läsa filen: ' + err.message); }
+    };
+    $('#saveSet', sheet).onclick = async () => {
+      state.settings.proxy = $('#proxy', sheet).value.trim();
+      await save('settings'); closeSheet(); toast('Sparat');
+    };
+  });
+}
+
+// ---------- Start ----------
+(async function start() {
+  await load();
+  state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
+  setTab(state.tab);
+  // Delning till appen (Android share target): ?url=... eller ?text=... med en länk
+  const params = new URLSearchParams(location.search);
+  const shared = params.get('url') || (params.get('text') || '').match(/https?:\/\/\S+/)?.[0];
+  if (shared) {
+    history.replaceState(null, '', location.pathname);
+    openAddChoice();
+    $('#impUrl').value = shared;
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
