@@ -121,11 +121,14 @@ async function ensureFreshToken() {
 }
 
 // ---------- Inloggning ----------
-export async function sendCode(email) {
-  await api('/auth/v1/otp', { method: 'POST', auth: false, body: { email, create_user: true } });
+export async function signIn(email, password) {
+  const r = await api('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email, password } });
+  setSession(r);
+  await loadHousehold();
 }
-export async function verifyCode(email, token) {
-  const r = await api('/auth/v1/verify', { method: 'POST', auth: false, body: { type: 'email', email, token } });
+export async function signUp(email, password) {
+  const r = await api('/auth/v1/signup', { method: 'POST', auth: false, body: { email, password } });
+  if (!r?.access_token) throw new Error('Kontot skapades men måste bekräftas via e-post. Stäng av "Confirm email" i Supabase.');
   setSession(r);
   await loadHousehold();
 }

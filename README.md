@@ -16,5 +16,5 @@ Telefonen är alltid primär lagring; `sync.js` skickar ändringar till hushåll
 
 1. Skapa ett gratis projekt på supabase.com.
 2. SQL Editor → klistra in `supabase/schema.sql` → Run.
-3. Authentication → Emails → mallen "Magic Link": lägg till `Din kod: {{ .Token }}` (appen loggar in med kod, eftersom länkar öppnas i webbläsaren och inte i den installerade appen).
+3. Authentication → Sign In / Providers → Email: stäng av "Confirm email" (inloggning sker med e-post och lösenord, inga mejl behövs).
 4. Lägg Project URL och den publika nyckeln (anon/publishable) i `config.js`. Aldrig service_role-nyckeln.

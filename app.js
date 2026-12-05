@@ -639,27 +639,27 @@ function openHousehold() {
   if (!st.loggedIn) {
     return openSheet(`
       <h2>Dela med hushållet</h2>
-      <p class="hint">Logga in med e-post så synkas recept, veckomatsedel och inköpslista mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
+      <p class="hint">Logga in så synkas recept, veckomatsedel och inköpslista mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
       <label class="field">E-post<input id="email" type="email" inputmode="email" autocomplete="email" value="${esc(st.email)}"></label>
-      <button class="btn primary block" id="send">Skicka kod</button>
-      <div id="codeBox" hidden>
-        <label class="field" style="margin-top:12px">Koden från mejlet<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
-        <button class="btn primary block" id="verify">Logga in</button>
-      </div>
+      <label class="field">Lösenord<input id="pw" type="password" autocomplete="current-password" minlength="6"></label>
+      <div class="actions"><button class="btn" id="signup">Skapa konto</button><button class="btn primary" id="signin">Logga in</button></div>
+      <p class="hint">Första gången: välj ett lösenord (minst 6 tecken) och tryck "Skapa konto".</p>
       <div class="error" id="err" hidden></div>
     `, (sheet) => {
-      $('#send', sheet).onclick = async (e) => {
+      const go = (fn, label) => async (e) => {
         const email = $('#email', sheet).value.trim();
+        const pw = $('#pw', sheet).value;
         if (!email) return $('#email', sheet).focus();
-        busy(e.target, true, 'Skickar…'); $('#err', sheet).hidden = true;
-        try { await sync.sendCode(email); $('#codeBox', sheet).hidden = false; $('#code', sheet).focus(); busy(e.target, false, 'Skicka ny kod'); }
-        catch (err) { fail(sheet, err); busy(e.target, false, 'Skicka kod'); }
+        if (pw.length < 6) { fail(sheet, new Error('Lösenordet behöver minst 6 tecken')); return $('#pw', sheet).focus(); }
+        busy(e.target, true, 'Vänta…'); $('#err', sheet).hidden = true;
+        try { await fn(email, pw); openHousehold(); }
+        catch (err) {
+          const m = /invalid login/i.test(err.message) ? 'Fel e-post eller lösenord' : /already registered/i.test(err.message) ? 'Kontot finns redan, tryck Logga in' : err.message;
+          fail(sheet, new Error(m)); busy(e.target, false, label);
+        }
       };
-      $('#verify', sheet).onclick = async (e) => {
-        busy(e.target, true, 'Loggar in…');
-        try { await sync.verifyCode($('#email', sheet).value.trim(), $('#code', sheet).value.trim()); openHousehold(); }
-        catch (err) { fail(sheet, err); busy(e.target, false, 'Logga in'); }
-      };
+      $('#signin', sheet).onclick = go(sync.signIn, 'Logga in');
+      $('#signup', sheet).onclick = go(sync.signUp, 'Skapa konto');
     });
   }
 
