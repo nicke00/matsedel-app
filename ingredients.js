@@ -11,7 +11,7 @@ const UNITS = {
   msk: { fam: 'vol', f: 15, keep: true },
   // styck m.m.
   st: {}, stk: { as: 'st' }, styck: { as: 'st' }, förp: {}, förpackning: { as: 'förp' },
-  paket: { as: 'förp' }, pkt: { as: 'förp' }, burk: {}, burkar: { as: 'burk' },
+  paket: { as: 'förp' }, pkt: { as: 'förp' }, burk: { as: 'förp' }, burkar: { as: 'förp' },
   klyfta: {}, klyftor: { as: 'klyfta' }, nypa: {}, kruka: {}, krukor: { as: 'kruka' },
   knippe: {}, påse: {}, påsar: { as: 'påse' }, skiva: {}, skivor: { as: 'skiva' },
   ask: {}, askar: { as: 'ask' }, flaska: {}, tärning: {}, tärningar: { as: 'tärning' },
@@ -108,31 +108,63 @@ function bestUnit(fam, base) {
   return { amount: q(base), unit: 'krm' };
 }
 
-// items: [{amount, unit, name, recipe}] -> sammanslagna rader
-export function mergeIngredients(items) {
-  const groups = new Map();
+// Gör om en rad till gram om det går (för att kunna summera t.ex. "2 st" och "300 g")
+function toGrams(it, info) {
+  if (it.amount == null || !info) return null;
+  const unit = canonicalUnit(it.unit).toLowerCase();
+  const def = UNITS[unit];
+  if (def?.fam === 'mass') return it.amount * def.f;
+  if (def?.fam === 'vol' && info.gPerMl) return it.amount * def.f * info.gPerMl;
+  if ((!unit || unit === 'st') && info.gPerPiece) return it.amount * info.gPerPiece;
+  return null;
+}
+
+// items: [{amount, unit, name, recipe}] -> sammanslagna rader.
+// resolve(name) kan ge { key, display, gPerMl, gPerPiece } så att stavningar och böjningar slås ihop.
+export function mergeIngredients(items, resolve = () => null) {
+  // 1) samla per vara
+  const byName = new Map();
   for (const it of items) {
     if (!it.name) continue;
-    const unit = canonicalUnit(it.unit);
-    const def = UNITS[unit.toLowerCase()];
-    const fam = def && def.fam ? def.fam : 'u:' + (unit.toLowerCase() === 'st' ? '' : unit.toLowerCase());
-    const key = normName(it.name) + '|' + fam;
-    let g = groups.get(key);
-    if (!g) {
-      g = { key, name: it.name.trim(), fam, base: 0, hasAmount: false, unit: unit === 'st' ? '' : unit, recipes: new Set() };
-      groups.set(key, g);
-    }
-    if (it.amount != null && !isNaN(it.amount)) {
-      g.hasAmount = true;
-      g.base += def && def.f ? it.amount * def.f : it.amount;
-    }
-    if (it.recipe) g.recipes.add(it.recipe);
+    const info = resolve(it.name);
+    const nk = info ? info.key : normName(it.name);
+    if (!byName.has(nk)) byName.set(nk, { info, name: info ? info.display : it.name.trim(), rows: [] });
+    byName.get(nk).rows.push(it);
   }
-  return [...groups.values()].map((g) => {
-    let amount = g.hasAmount ? g.base : null;
-    let unit = g.unit;
-    if (g.hasAmount && (g.fam === 'mass' || g.fam === 'vol')) ({ amount, unit } = bestUnit(g.fam, g.base));
-    else if (g.hasAmount) amount = Math.ceil(amount * 2 - 0.01) / 2; // styck m.m.: avrunda uppåt till halva
-    return { key: g.key, name: g.name, amount, unit, recipes: [...g.recipes] };
-  }).sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+  const out = [];
+  for (const [nk, { info, name, rows }] of byName) {
+    const recipesOf = (rs) => [...new Set(rs.map((r) => r.recipe).filter(Boolean))];
+    const fams = new Set(rows.filter((r) => r.amount != null).map((r) => UNITS[canonicalUnit(r.unit).toLowerCase()]?.fam || 'u:' + canonicalUnit(r.unit).toLowerCase().replace(/^st$/, '')));
+    // 2) olika enheter för samma vara: räkna om allt till gram om det går
+    if (fams.size > 1 && info) {
+      const grams = rows.map((r) => (r.amount == null ? 0 : toGrams(r, resolve(r.name) || info)));
+      if (grams.every((g) => g != null)) {
+        const { amount, unit } = bestUnit('mass', grams.reduce((a, b) => a + b, 0));
+        out.push({ key: nk + '|mass', name, amount, unit, recipes: recipesOf(rows) });
+        continue;
+      }
+    }
+    // 3) annars: en rad per enhetsfamilj
+    const groups = new Map();
+    // rader utan mängd ("salt") läggs på samma rad som de med mängd
+    const firstWithAmount = rows.find((r) => r.amount != null);
+    for (const it0 of rows) {
+      const it = it0.amount == null && firstWithAmount ? { ...it0, unit: firstWithAmount.unit } : it0;
+      const unit = canonicalUnit(it.unit);
+      const def = UNITS[unit.toLowerCase()];
+      const fam = def && def.fam ? def.fam : 'u:' + (unit.toLowerCase() === 'st' ? '' : unit.toLowerCase());
+      let g = groups.get(fam);
+      if (!g) { g = { fam, base: 0, hasAmount: false, unit: unit === 'st' ? '' : unit, rows: [] }; groups.set(fam, g); }
+      if (it.amount != null && !isNaN(it.amount)) { g.hasAmount = true; g.base += def && def.f ? it.amount * def.f : it.amount; }
+      g.rows.push(it);
+    }
+    for (const g of groups.values()) {
+      let amount = g.hasAmount ? g.base : null;
+      let unit = g.unit;
+      if (g.hasAmount && (g.fam === 'mass' || g.fam === 'vol')) ({ amount, unit } = bestUnit(g.fam, g.base));
+      else if (g.hasAmount) amount = Math.ceil(amount * 2 - 0.01) / 2; // styck m.m.: avrunda uppåt till halva
+      out.push({ key: nk + '|' + g.fam, name, amount, unit, recipes: recipesOf(g.rows) });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'sv'));
 }

@@ -3,6 +3,7 @@
 // en gratis CORS-proxy. Egen proxy (t.ex. Cloudflare Worker, gratisnivå) kan anges i inställningarna.
 
 import { parseIngredientLine } from './ingredients.js';
+import { SUPABASE_URL } from './config.js';
 
 const PUBLIC_PROXIES = [
   (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
@@ -127,8 +128,32 @@ export function parseRecipeFromHtml(html, sourceUrl = '') {
   };
 }
 
+// Förstahandsval: egen Supabase-funktion som hämtar sidan på serversidan och svarar med receptdata
+async function fetchViaFunction(url) {
+  if (!SUPABASE_URL) return null;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/recipe?url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
+    const body = await res.json().catch(() => null);
+    if (res.ok && body?.jsonld) {
+      // gör om till en minimal HTML-sida så att samma tolkning kan användas
+      return body.jsonld.map((j) => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, '\\u003c')}</script>`).join('');
+    }
+    if (body?.error) throw new Error(body.error);
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 export async function importFromUrl(url, customProxy) {
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-  const html = await fetchPage(url, customProxy);
+  let html = null, firstErr = null;
+  try { html = await fetchViaFunction(url); } catch (e) { firstErr = e; }
+  if (!html) {
+    try { html = await fetchPage(url, customProxy); }
+    catch (e) { throw firstErr && !/404|Failed to fetch|NetworkError|Load failed/i.test(firstErr.message) ? firstErr : e; }
+  }
   return parseRecipeFromHtml(html, url);
 }

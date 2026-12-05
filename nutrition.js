@@ -180,30 +180,57 @@ function editDistance(a, b, max) {
 }
 
 const memo = new Map();
-export function lookup(name) {
+// Returnerar [nyckelord, värden] eller null
+function lookupEntry(name) {
   const n = norm(name || '');
   if (memo.has(n)) return memo.get(n);
   let hit = null;
   // 1) längsta nyckelord som finns i namnet (fångar sammansättningar som "kycklinglårfilé")
   const padded = ' ' + n + ' ';
-  for (const [k, v] of ENTRIES) {
-    if (k.length <= 3 ? padded.includes(' ' + k + ' ') : n.includes(k)) { hit = v; break; }
-  }
+  hit = ENTRIES.find(([k]) => (k.length <= 3 ? padded.includes(' ' + k + ' ') : n.includes(k))) || null;
   // 2) ungefärlig träff per ord: böjningar och stavfel ("kycklingen", "tomatter", "graddfil")
   if (!hit) {
+    const single = ENTRIES.filter(([k]) => k.length >= 4 && !k.includes(' '));
     const words = n.split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length);
-    outer: for (const w of words) {
+    for (const w of words) {
       const stem = w.replace(/(arna|orna|erna|en|et|na|ar|or|er)$/, '');
-      for (const [k, v] of ENTRIES) {
-        if (k.length < 4 || k.includes(' ')) continue;
-        if (stem.length >= 4 && k.startsWith(stem)) { hit = v; break outer; }
-        const max = k.length >= 7 ? 2 : 1;
-        if (editDistance(w, k, max) <= max) { hit = v; break outer; }
+      hit = single.find(([k]) => k === w || k === stem);
+      if (!hit) {
+        let best = null, bestD = 9;
+        for (const e of single) {
+          const max = e[0].length >= 7 ? 2 : 1;
+          const d = editDistance(w, e[0], max);
+          if (d <= max && d < bestD) { best = e; bestD = d; }
+        }
+        hit = best;
       }
+      if (!hit && stem.length >= 5) {
+        hit = single.filter(([k]) => k.startsWith(stem)).sort((a, b) => a[0].length - b[0].length)[0] || null;
+      }
+      if (hit) break;
     }
   }
-  memo.set(n, hit);
-  return hit;
+  memo.set(n, hit || null);
+  return hit || null;
+}
+export const lookup = (name) => lookupEntry(name)?.[1] || null;
+
+// För inköpslistan: samma vara under ett namn, även med olika stavning och böjning
+const SHOP_ALIAS = {
+  tomat: 'tomater', morot: 'morötter', vitlök: 'vitlöksklyftor', vitlöksklyfta: 'vitlöksklyftor',
+  kycklingfilé: 'kyckling', kycklingbröst: 'kyckling', kycklingkött: 'kyckling', 'strimlad kyckling': 'kyckling',
+  'gul lök': 'lök', champinjon: 'champinjoner', räka: 'räkor', ägget: 'ägg', bananer: 'banan', äpplen: 'äpple',
+  kikärter: 'kikärtor', kikärt: 'kikärtor', spaghetti: 'spagetti', matgrädde: 'matlagningsgrädde',
+  'creme fraiche': 'crème fraiche', cremefraiche: 'crème fraiche', fraiche: 'crème fraiche', soya: 'soja',
+  'sojasås': 'soja', 'soyasås': 'soja', majonäs: 'majonnäs', 'tomatpure': 'tomatpuré', jordnöt: 'jordnötter',
+  mandel: 'mandlar', 'körsbärstomater': 'körsbärstomater',
+};
+const ALIAS_N = Object.fromEntries(Object.entries(SHOP_ALIAS).map(([k, v]) => [norm(k), v]));
+export function shopInfo(name) {
+  const e = lookupEntry(name);
+  if (!e) return null;
+  const key = ALIAS_N[e[0]] || e[0];
+  return { key, display: key, gPerMl: e[1][2] || 0, gPerPiece: e[1][3] || 0 };
 }
 
 // ---------- Mängd i gram ----------

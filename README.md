@@ -18,3 +18,9 @@ Telefonen är alltid primär lagring; `sync.js` skickar ändringar till hushåll
 2. SQL Editor → klistra in `supabase/schema.sql` → Run.
 3. Authentication → Sign In / Providers → Email: stäng av "Confirm email" (inloggning sker med e-post och lösenord, inga mejl behövs).
 4. Lägg Project URL och den publika nyckeln (anon/publishable) i `config.js`. Aldrig service_role-nyckeln.
+
+## Receptimport via egen Supabase-funktion
+
+`supabase/functions/recipe/index.ts` hämtar receptsidan på serversidan och svarar bara med sidans schema.org-receptdata (ingen HTML), så den fungerar inte som allmän proxy. Interna adresser och IP-nummer blockeras.
+
+Deploy i Supabase-dashboarden: Edge Functions → Deploy a new function → Via Editor → namn `recipe` → klistra in filen → Deploy. Stäng sedan av "Verify JWT" i funktionens inställningar (appen ska kunna importera även utan konto). Appen använder funktionen först och de publika proxyerna som reserv.

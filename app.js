@@ -1,10 +1,10 @@
 import { storage } from './storage.js';
 import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
 import { importFromUrl, parseRecipeFromHtml } from './importer.js';
-import { estimateKcal } from './nutrition.js';
+import { estimateKcal, shopInfo } from './nutrition.js';
 import { localAdapter } from './storage.js';
 import * as sync from './sync.js';
-import { findImage, iconFor, shrink } from './images.js';
+import { iconFor, shrink } from './images.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -38,7 +38,13 @@ async function load() {
   state.plan = await storage.get('plan', { weeks: {} });
   if (state.plan.days) state.plan = { weeks: { [weekKey(0)]: state.plan.days } }; // gammalt format: en vecka
   state.plan.weeks ||= {};
-  state.shop = await storage.get('shop', state.shop);
+  state.shop = await storage.get('shop', { status: {}, extras: [] });
+  // äldre format: bockningar utan vecka hör till innevarande vecka
+  if (Object.keys(state.shop.status).some((k) => !/^\d{4}-W\d\d\|/.test(k)) || state.shop.extras.some((e) => !e.week)) {
+    const wk = weekKey(0);
+    state.shop.status = Object.fromEntries(Object.entries(state.shop.status).map(([k, v]) => [/^\d{4}-W\d\d\|/.test(k) ? k : wk + '|' + k, v]));
+    state.shop.extras.forEach((e) => (e.week ||= wk));
+  }
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
     state.recipes = [exampleRecipe()];
@@ -147,31 +153,6 @@ function baseIngredient(r, servings) {
 const baseName = (r) => { const i = baseIngredient(r, 1); return i ? i.name.replace(' (till mos)', 'smos') : ''; };
 // Receptet inklusive bas, för kcal och inköp
 const withBase = (r) => { const b = baseIngredient(r, r.servings || 1); return b ? { ...r, ingredients: [...r.ingredients, b] } : r; };
-
-// Hämta bild automatiskt för recept utan bild (en gång per recept, i bakgrunden)
-const imageQueue = [];
-let imageBusy = false;
-function autoImage(id) {
-  const r = recipeById(id);
-  if (!r || r.image || r.imageTried || imageQueue.includes(id)) return;
-  imageQueue.push(id);
-  runImageQueue();
-}
-async function runImageQueue() {
-  if (imageBusy || !navigator.onLine) return;
-  imageBusy = true;
-  while (imageQueue.length) {
-    const r = recipeById(imageQueue.shift());
-    if (!r || r.image || r.imageTried) continue;
-    const hit = await findImage(r);
-    const cur = recipeById(r.id);
-    if (!cur) continue;
-    Object.assign(cur, hit || {}, { imageTried: true });
-    await save('recipes');
-    if (hit && state.tab === 'recipes' && $('#sheet').hidden) render();
-  }
-  imageBusy = false;
-}
 
 // ---------- Recept ----------
 // Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
@@ -368,8 +349,7 @@ function openEditor(recipe, isImport = false) {
     <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
     <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Bild</div>
     <div class="img-row"><div class="thumb" id="imgPrev"></div>
-      <div class="chips"><button type="button" class="chip small" id="imgFind">Hitta bild</button>
-      <label class="chip small" style="display:inline-flex;align-items:center">Egen bild<input type="file" accept="image/*" id="imgFile" hidden></label>
+      <div class="chips"><label class="chip small" style="display:inline-flex;align-items:center">Egen bild<input type="file" accept="image/*" id="imgFile" hidden></label>
       <button type="button" class="chip small" id="imgDel">Ta bort</button></div></div>
     <div style="height:12px"></div>
     <label class="field">Länk (valfritt)<input id="sourceUrl" type="url" value="${esc(r.sourceUrl)}"></label>
@@ -397,14 +377,6 @@ function openEditor(recipe, isImport = false) {
       p.textContent = img.image ? '' : iconFor({ name: $('#name', sheet).value, ingredients: [] });
     };
     drawImg();
-    $('#imgFind', sheet).onclick = async (e) => {
-      const name = $('#name', sheet).value.trim();
-      if (!name) return toast('Skriv receptets namn först');
-      e.target.textContent = 'Söker…';
-      const hit = await findImage({ name, ingredients: [] });
-      e.target.textContent = 'Hitta bild';
-      if (hit) { Object.assign(img, hit, { imageTried: true }); drawImg(); } else toast('Hittade ingen passande bild');
-    };
     $('#imgFile', sheet).onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try { img.image = await shrink(f); img.imageCredit = null; img.imageTried = true; drawImg(); } catch (err) { toast(err.message); }
@@ -467,7 +439,6 @@ function openEditor(recipe, isImport = false) {
       }
       await save('recipes');
       closeSheet(); render(); toast('Receptet sparades');
-      autoImage(data.id);
     };
   });
 }
@@ -528,19 +499,31 @@ function weekDates(offset = state.weekOffset) {
 }
 const weekLabel = (offset) => offset === 0 ? 'Denna vecka' : offset === 1 ? 'Nästa vecka' : offset === -1 ? 'Förra veckan' : `Vecka ${isoWeek(mondayOf(offset)).week}`;
 
-function renderWeek(view) {
+// Veckoväljare, delas av Vecka och Inköp
+function weekNavHtml() {
   const dates = weekDates();
-  const todayIdx = state.weekOffset === 0 ? (new Date().getDay() + 6) % 7 : -1;
-  const count = days().reduce((n, d) => n + d.length, 0);
   const wk = isoWeek(mondayOf(state.weekOffset)).week;
   const range = `${dates[0].getDate()}/${dates[0].getMonth() + 1} – ${dates[6].getDate()}/${dates[6].getMonth() + 1}`;
-  view.innerHTML = `
+  return `
     <div class="week-nav">
       <button class="icon-btn" id="prevW" aria-label="Föregående vecka">‹</button>
       <div class="week-title"><b>${weekLabel(state.weekOffset)}</b><small>v.${wk} · ${range}</small></div>
       <button class="icon-btn" id="nextW" aria-label="Nästa vecka">›</button>
     </div>
-    ${state.weekOffset !== 0 ? '<button class="btn small block" id="thisW" style="margin-bottom:10px">Tillbaka till denna vecka</button>' : ''}
+    ${state.weekOffset !== 0 ? '<button class="btn small block" id="thisW" style="margin-bottom:10px">Tillbaka till denna vecka</button>' : ''}`;
+}
+function bindWeekNav(view) {
+  $('#prevW', view).onclick = () => { state.weekOffset--; render(); };
+  $('#nextW', view).onclick = () => { state.weekOffset++; render(); };
+  const back = $('#thisW', view); if (back) back.onclick = () => { state.weekOffset = 0; render(); };
+}
+
+function renderWeek(view) {
+  const dates = weekDates();
+  const todayIdx = state.weekOffset === 0 ? (new Date().getDay() + 6) % 7 : -1;
+  const count = days().reduce((n, d) => n + d.length, 0);
+  view.innerHTML = `
+    ${weekNavHtml()}
   ` + DAYS.map((day, i) => `
     <div class="day ${i === todayIdx ? 'today' : ''}">
       <div class="day-head">
@@ -562,9 +545,7 @@ function renderWeek(view) {
       }).join('')}
     </div>`).join('') + (count ? '<button class="btn block danger" id="clearWeek">Töm veckan</button>' : '');
 
-  $('#prevW', view).onclick = () => { state.weekOffset--; render(); };
-  $('#nextW', view).onclick = () => { state.weekOffset++; render(); };
-  const back = $('#thisW', view); if (back) back.onclick = () => { state.weekOffset = 0; render(); };
+  bindWeekNav(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => openCopyDay(+b.dataset.copy)));
   view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openRecipePicker(+b.dataset.add)));
   view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openRecipe(b.dataset.open)));
@@ -582,7 +563,9 @@ function renderWeek(view) {
   if (clear) clear.onclick = async () => {
     if (!(await confirmSheet('Töm hela veckans matsedel och inköpslistan?', 'Töm'))) return;
     state.plan.weeks[weekKey(state.weekOffset)] = [[], [], [], [], [], [], []];
-    state.shop = { status: {}, extras: [] };
+    const wk = weekKey(state.weekOffset);
+    state.shop.status = Object.fromEntries(Object.entries(state.shop.status).filter(([k]) => !k.startsWith(wk + '|')));
+    state.shop.extras = state.shop.extras.filter((e) => e.week !== wk);
     await save('plan'); await save('shop'); render();
   };
 }
@@ -645,12 +628,15 @@ function shoppingItems() {
     const b = baseIngredient(r, m.servings);
     if (b) items.push({ ...b, recipe: r.name });
   }));
-  return mergeIngredients(items);
+  return mergeIngredients(items, shopInfo);
 }
-const statusOf = (key) => state.shop.status[key] || 'buy';
+// Bockningar och egna varor sparas per vecka
+const sk = (key) => weekKey(state.weekOffset) + '|' + key;
+const statusOf = (key) => state.shop.status[sk(key)] || 'buy';
+const weekExtras = () => state.shop.extras.filter((e) => e.week === weekKey(state.weekOffset));
 
 function updateBadge() {
-  const n = shoppingItems().filter((i) => statusOf(i.key) === 'buy').length + state.shop.extras.filter((e) => !e.have).length;
+  const n = shoppingItems().filter((i) => statusOf(i.key) === 'buy').length + weekExtras().filter((e) => !e.have).length;
   const b = $('#shopBadge');
   b.textContent = n; b.hidden = !n;
 }
@@ -671,14 +657,14 @@ function renderShop(view) {
   const items = shoppingItems();
   const buy = items.filter((i) => statusOf(i.key) === 'buy');
   const have = items.filter((i) => statusOf(i.key) === 'have');
-  const extras = state.shop.extras;
+  const extras = weekExtras();
   if (!items.length && !extras.length) {
-    view.innerHTML = `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
-    bindExtra(view);
+    view.innerHTML = weekNavHtml() + `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
+    bindExtra(view); bindWeekNav(view);
     return;
   }
   view.innerHTML = `
-    <p class="hint" style="margin-top:0">${weekLabel(state.weekOffset)} · v.${isoWeek(mondayOf(state.weekOffset)).week}</p>
+    ${weekNavHtml()}
     <div class="summary">
       <div class="pill buy">${buy.length + extras.filter((e) => !e.have).length} att handla</div>
       <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>
@@ -698,7 +684,7 @@ function renderShop(view) {
     <div class="actions"><button class="btn primary" id="share2">${ICON.share.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Dela inköpslistan</button></div>
   `;
   view.querySelectorAll('.seg[data-key] button').forEach((b) => (b.onclick = async () => {
-    state.shop.status[b.parentElement.dataset.key] = b.dataset.s;
+    state.shop.status[sk(b.parentElement.dataset.key)] = b.dataset.s;
     await save('shop'); render();
   }));
   view.querySelectorAll('.seg[data-extra] button').forEach((b) => (b.onclick = async () => {
@@ -711,6 +697,7 @@ function renderShop(view) {
     await save('shop'); render();
   }));
   $('#share2', view).onclick = shareList;
+  bindWeekNav(view);
   bindExtra(view);
 }
 
@@ -722,7 +709,7 @@ function bindExtra(view) {
     e.preventDefault();
     const v = $('#extraIn', view).value.trim();
     if (!v) return;
-    state.shop.extras.push({ id: uid(), name: v, have: false });
+    state.shop.extras.push({ id: uid(), name: v, have: false, week: weekKey(state.weekOffset) });
     await save('shop'); render();
     $('#extraIn').focus();
   };
@@ -733,7 +720,7 @@ export function shoppingListText() {
   const lines = shoppingItems()
     .filter((i) => statusOf(i.key) === 'buy')
     .map((i) => [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' '));
-  state.shop.extras.filter((e) => !e.have).forEach((e) => lines.push(e.name));
+  weekExtras().filter((e) => !e.have).forEach((e) => lines.push(e.name));
   return lines.join('\n');
 }
 
@@ -905,7 +892,11 @@ function openHousehold() {
     onRemoteChange: async () => { await load(); render(); },
   });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
-  setTimeout(() => state.recipes.forEach((r) => autoImage(r.id)), 1500);
+  // Ta bort automatiskt hämtade bilder från tidigare version (de kunde bli fel)
+  if (state.recipes.some((r) => r.imageCredit?.text?.startsWith('Wikipedia'))) {
+    state.recipes.forEach((r) => { if (r.imageCredit?.text?.startsWith('Wikipedia')) { r.image = ''; r.imageCredit = null; } });
+    save('recipes');
+  }
   setTab(state.tab);
   // Delning till appen (Android share target): ?url=... eller ?text=... med en länk
   const params = new URLSearchParams(location.search);
