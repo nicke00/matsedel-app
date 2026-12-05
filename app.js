@@ -639,7 +639,7 @@ function openHousehold() {
   if (!st.loggedIn) {
     return openSheet(`
       <h2>Dela med hushållet</h2>
-      <p class="hint">Logga in så synkas recept, veckomatsedel och inköpslista mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
+      <p class="hint">Valfritt. Appen fungerar fullt ut utan konto. Logga in så synkas recept, veckomatsedel och inköpslista mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
       <label class="field">E-post<input id="email" type="email" inputmode="email" autocomplete="email" value="${esc(st.email)}"></label>
       <label class="field">Lösenord<input id="pw" type="password" autocomplete="current-password" minlength="6"></label>
       <div class="actions"><button class="btn" id="signup">Skapa konto</button><button class="btn primary" id="signin">Logga in</button></div>
@@ -701,8 +701,14 @@ function openHousehold() {
     <p class="hint">Den som ska gå med öppnar appen, loggar in under Inställningar och skriver in koden.</p>
     <div class="actions"><button class="btn" id="share">Dela koden</button><button class="btn primary" id="now">Synka nu</button></div>
     <div class="error" id="err" hidden></div>
-    <div class="actions"><button class="btn danger" id="out">Logga ut</button></div>
+    <div class="actions"><button class="btn danger" id="leave">Lämna hushållet</button><button class="btn" id="out">Logga ut</button></div>
+    <p class="hint">Allt ligger kvar i telefonen om du loggar ut eller lämnar hushållet. Appen fortsätter då lokalt.</p>
   `, (sheet) => {
+    $('#leave', sheet).onclick = async () => {
+      if (!(await confirmSheet('Lämna hushållet? Datan finns kvar i telefonen men delas inte längre.', 'Lämna'))) return openHousehold();
+      try { await sync.leaveHousehold(); toast('Du har lämnat hushållet'); closeSheet(); }
+      catch (err) { toast('Kunde inte lämna: ' + err.message); }
+    };
     $('#share', sheet).onclick = async () => {
       const text = `Gå med i vårt hushåll i Matsedel-appen: ${location.origin + location.pathname}\nKod: ${st.household.invite_code}`;
       if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
