@@ -184,9 +184,20 @@ function plannedDays(recipeId) {
 }
 
 // Popularitet: högst betyg (snitt, sedan antal) överst, recept utan betyg efter i A–Ö
+// Personligt betyg (1–5) sparas i receptet per person: r.ratings = { <användar-id eller 'me'>: n }.
+// Synkas med hushållet som resten av receptet. Visas som snitt om flera i hushållet betygsatt.
+const raterId = () => sync.currentUserId() || 'me';
+function personalRating(r) {
+  const v = Object.values(r.ratings || {}).filter((n) => n >= 1 && n <= 5);
+  return v.length ? { avg: v.reduce((a, n) => a + n, 0) / v.length, count: v.length } : null;
+}
+// Popularitet: personligt betyg i första hand, community-snittet som reserv
+const sortRating = (r) => personalRating(r) || community.localRating(r);
+const fmtAvg = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
+
 function recipeSort(a, b) {
   if (state.sort !== 'az') {
-    const ra = community.localRating(a), rb = community.localRating(b);
+    const ra = sortRating(a), rb = sortRating(b);
     if (ra && rb && (ra.avg !== rb.avg || ra.count !== rb.count)) return rb.avg - ra.avg || rb.count - ra.count;
     if (ra && !rb) return -1;
     if (rb && !ra) return 1;
@@ -220,7 +231,7 @@ function renderRecipes(view) {
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
-          <p>${r.servings} portioner${nutriShort(r)}${(() => { const rt = community.localRating(r); return rt ? ` · ★ ${rt.avg.toFixed(1).replace('.', ',')}` : ''; })()}</p>
+          <p>${r.servings} portioner${nutriShort(r)}${(() => { const pr = personalRating(r); if (pr) return ` · <span title="Ditt betyg">★ ${fmtAvg(pr.avg)}</span>`; const rt = community.localRating(r); return rt ? ` · ★ ${fmtAvg(rt.avg)} i community` : ''; })()}</p>
           ${days.length ? `<div class="days-mini">${days.map((d) => `<span>${DAYS_SHORT[d]}</span>`).join('')}</div>` : ''}
         </div>
         <button class="btn small" data-plan="${r.id}">Planera</button>
@@ -321,6 +332,11 @@ function openRecipe(id) {
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
     ${r.base ? `<p class="hint" style="margin-top:-6px">Serveras med <b>${esc(baseName(r))}</b> (${BASES[r.base.type].g} g per portion)</p>` : ''}
     ${(() => { const e = estimateKcal(withBase(r)); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Saknar värden för (räknas inte med): ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
+    <div class="my-rating" style="display:flex;align-items:center;gap:6px;margin:0 0 10px">
+      <span class="hint" style="margin:0">Mitt betyg</span>
+      <span id="myStars" style="font-size:26px;line-height:1">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-my="${n}" aria-label="${n} stjärnor" style="background:none;border:0;padding:0 2px;font:inherit;color:var(--orange);cursor:pointer">${(r.ratings?.[raterId()] || 0) >= n ? '★' : '☆'}</button>`).join('')}</span>
+      ${(() => { const pr = personalRating(r); return pr && pr.count > 1 ? `<span class="hint" style="margin:0">Hushållet: ★ ${fmtAvg(pr.avg)} (${pr.count})</span>` : ''; })()}
+    </div>
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
@@ -332,11 +348,23 @@ function openRecipe(id) {
     ${!sync.syncConfigured ? '' : community.mine.has(r.id) ? '<button class="btn block" id="pub" style="margin-top:8px">✓ Publikt i community · ta tillbaka</button>'
       : canPublish(r) ? '<button class="btn block" id="pub" style="margin-top:8px">Publicera i community</button>'
       : '<p class="hint" style="margin-top:10px">Recept som någon annan delat med dig kan inte publiceras i community, eftersom de tillhör personen de kom från. Du kan fortfarande spara dem och dela dem i hushållet.</p>'}
+    ${!sync.syncConfigured || !sync.syncState().loggedIn ? '' : community.mine.has(r.id) ? (() => {
+      const rt = community.localRating(r);
+      return `<div class="section-title"><span>Betyg i community</span></div><p class="hint">${rt ? `<b>★ ${rt.avg.toFixed(1).replace('.', ',')}</b> av 5 (${rt.count} ${rt.count === 1 ? 'röst' : 'röster'})` : 'Inga betyg än.'} Community-betyget kommer från andra användare. Ditt eget betyg sätter du under Mitt betyg ovan.</p>`;
+    })() : r.communityId ? ratingBlock({ id: r.communityId, isMine: false }) : ''}
   `, (sheet) => {
     $('#plan', sheet).onclick = () => openDayPicker(id);
     $('#edit', sheet).onclick = () => openEditor(r);
     const pub = $('#pub', sheet);
     if (pub) pub.onclick = () => togglePublish(r);
+    sheet.querySelectorAll('[data-my]').forEach((b) => (b.onclick = async () => {
+      const n = +b.dataset.my, who = raterId();
+      const ratings = { ...(r.ratings || {}) };
+      if (ratings[who] === n) delete ratings[who]; else ratings[who] = n; // samma stjärna igen tar bort betyget
+      state.recipes = state.recipes.map((x) => (x.id === r.id ? { ...x, ratings } : x));
+      await save('recipes'); render(); openRecipe(r.id);
+    }));
+    if (r.communityId && !community.mine.has(r.id) && $('#rateBox', sheet)) bindRating(sheet, { id: r.communityId, isMine: false }, () => openRecipe(id));
     $('#share', sheet).onclick = async () => {
       const link = await recipeLink(r);
       const text = `Recept: ${r.name}\nLägg in i Matsedel-appen: Nytt recept → klistra in länken.\n${link}`;
@@ -1149,9 +1177,10 @@ function renderCommunity(view, fetch = true) {
     ${sortSelect('csort', comm.sort, [['top', 'Popularitet'], ['az', 'A–Ö'], ['new', 'Nyast']])}
     ${comm.kind !== 'mat' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
     ${comm.error ? `<p class="error">${esc(comm.error)}</p>` : ''}
+    ${community.ratingsMissing() ? '<p class="error">Betyg är inte aktiverat i databasen än. Kör filen supabase/betyg.sql i Supabase (SQL Editor).</p>' : ''}
     ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="border-left:5px solid ${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color}">
       <div class="thumb">${x.data.imported ? '🔗' : iconFor(x.data)}</div>
-      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}${starsText(x)}</p></div>
+      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}${starsText(x)}</p>${x.isMine || community.ratingsMissing() ? '' : `<button class="chip small" data-crate="${i}" style="margin-top:4px">★ Betygsätt</button>`}</div>
     </div>`).join('')}
     ${comm.loading ? '<p class="hint" style="text-align:center">Laddar…</p>' : ''}
     ${!comm.loading && !comm.items.length && !comm.error ? '<div class="empty"><p>Inga publika recept här än. Publicera ett eget från receptvyn!</p></div>' : ''}
@@ -1164,10 +1193,15 @@ function renderCommunity(view, fetch = true) {
   search.onchange = () => { comm.q = search.value; loadCommunity(); };
   search.onkeydown = (e) => { if (e.key === 'Enter') search.blur(); };
   view.querySelectorAll('[data-ci]').forEach((el) => (el.onclick = () => openCommunityRecipe(comm.items[+el.dataset.ci])));
+  view.querySelectorAll('[data-crate]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    openCommunityRecipe(comm.items[+b.dataset.crate]);
+    setTimeout(() => $('#rateBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+  }));
   const more = $('#more', view); if (more) more.onclick = () => { comm.page++; loadCommunity(false); };
 }
 
-const starsText = (x) => (x.rating_count ? ` · ★ ${Number(x.rating_avg).toFixed(1).replace('.', ',')} (${x.rating_count})` : '');
+const starsText = (x) => (x.rating_count ? ` · ★ ${Number(x.rating_avg).toFixed(1).replace('.', ',')} (${x.rating_count})` : community.ratingsMissing() ? '' : ' · ☆ Inga betyg än');
 const starRow = (n) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 
 function reportSheet(title, hint, send, back) {
@@ -1183,6 +1217,70 @@ function reportSheet(title, hint, send, back) {
     sh.querySelectorAll('[data-cat2]').forEach((b) => (b.onclick = () => { cat = b.dataset.cat2; sh.querySelectorAll('[data-cat2]').forEach((o) => o.classList.toggle('on', o === b)); }));
     $('#go', sh).onclick = async () => { try { await send(cat, $('#why', sh).value); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
   });
+}
+
+// Betyg: x = { id (community-receptets id), isMine, rating_avg, rating_count }
+function ratingBlock(x) {
+  return `<div class="section-title"><span>Betyg och kommentarer</span></div>
+    <div id="rateBox">${x.isMine ? '<p class="hint">Community-betyget kommer från andra. Ditt eget betyg sätter du under Mitt betyg i receptet.</p>' : `<div id="rateForm">
+      <p class="hint" style="margin:0 0 4px">Ditt betyg (tryck på en stjärna):</p>
+      <div class="chips" id="stars" style="font-size:26px;gap:2px">${[0, 1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip small" data-star="${n}" aria-label="${n} stjärnor">${n === 0 ? '0' : '☆'}</button>`).join('')}</div>
+      <label class="field" style="margin-top:8px">Kommentar (valfritt)<textarea id="cmt" maxlength="500" style="min-height:60px" placeholder="Hur blev det?"></textarea></label>
+      <div class="error" id="rErr" hidden></div>
+      <button class="btn block" id="rate">Spara betyg</button></div>`}</div>
+    <div id="cmts"><p class="hint">Laddar betyg…</p></div>`;
+}
+
+function bindRating(sheet, x, reopen) {
+    let stars = -1;
+    const paint = () => sheet.querySelectorAll('[data-star]').forEach((b) => {
+      const n = +b.dataset.star;
+      b.classList.toggle('on', n === 0 ? stars === 0 : n <= stars);
+      if (n) b.textContent = n <= stars ? '★' : '☆';
+    });
+    sheet.querySelectorAll('[data-star]').forEach((b) => (b.onclick = () => { stars = +b.dataset.star; paint(); }));
+    const rate = $('#rate', sheet);
+    if (rate) rate.onclick = async () => {
+      const err = $('#rErr', sheet);
+      const cmt = $('#cmt', sheet).value.trim();
+      if (stars < 0) { err.textContent = 'Välj 0–5 stjärnor'; err.hidden = false; return; }
+      const problem = commentProblem(cmt);
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      const p = await ensureProfile();
+      if (!p) return reopen();
+      try { await community.rate(x.id, stars, cmt); toast('Tack för ditt betyg'); loadCommunity(false); } catch (e) { toast('Misslyckades: ' + e.message); }
+      reopen();
+    };
+
+    community.listRatings(x.id).then((list) => {
+      const box = $('#cmts', sheet);
+      if (!box || !box.isConnected) return;
+      const mine = list.find((c) => c.isMine);
+      if (mine && $('#cmt', sheet)) { stars = mine.stars; $('#cmt', sheet).value = mine.comment || ''; paint(); $('#rate', sheet).textContent = 'Uppdatera betyg'; }
+      const shown = list.filter((c) => c.comment || c.isMine);
+      box.innerHTML = list.length
+        ? `<p class="hint">${list.length} betyg · snitt ${(list.reduce((a, c) => a + c.stars, 0) / list.length).toFixed(1).replace('.', ',')} ★</p>` + shown.map((c) => `
+          <div class="card" style="padding:10px 12px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.username)}</b><span aria-label="${c.stars} av 5">${starRow(c.stars)}</span></div>
+            ${c.comment ? `<p style="margin:6px 0 0;white-space:pre-wrap">${esc(c.comment)}</p>` : ''}
+            <div style="text-align:right">${c.isMine || x.isMine ? `<button class="chip small" data-crm="${c.id}">Ta bort</button>` : ''}${c.isMine ? '' : ` <button class="chip small" data-crep="${c.id}">Anmäl</button>`}</div>
+          </div>`).join('')
+        : '<p class="hint">Inga betyg än.</p>';
+      box.querySelectorAll('[data-crm]').forEach((b) => (b.onclick = async () => {
+        if (!(await confirmSheet('Ta bort kommentaren och betyget?', 'Ta bort'))) return reopen();
+        try { await community.removeRating(b.dataset.crm); toast('Borttaget'); loadCommunity(false); } catch (e) { toast(e.message); }
+        reopen();
+      }));
+      box.querySelectorAll('[data-crep]').forEach((b) => (b.onclick = () => reportSheet('Anmäl kommentar', 'Kommentarer som anmäls av flera döljs automatiskt.',
+        (cat) => community.reportRating(b.dataset.crep, cat), () => reopen())));
+    }).catch((e) => {
+      const box = $('#cmts', sheet);
+      if (!box) return;
+      if (community.isRatingsMissing(e)) {
+        box.innerHTML = '<p class="error">Betyg är inte aktiverat i databasen än. Kör filen supabase/betyg.sql i Supabase (SQL Editor) så dyker stjärnorna upp.</p>';
+        const form = $('#rateForm', sheet); if (form) form.hidden = true;
+      } else box.innerHTML = `<p class="hint">Kunde inte hämta betyg (${esc(e.message)}).</p>`;
+    });
 }
 
 function openCommunityRecipe(x) {
@@ -1202,20 +1300,14 @@ function openCommunityRecipe(x) {
       <ul class="detail-list">${(d.ingredients || []).map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
       ${d.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(d.instructions)}</div>` : ''}
     `}
-    <div class="section-title"><span>Betyg och kommentarer</span></div>
-    <div id="rateBox">${x.isMine ? '<p class="hint">Andra kan betygsätta ditt recept här.</p>' : `
-      <div class="chips" id="stars" style="font-size:26px;gap:2px">${[0, 1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip small" data-star="${n}" aria-label="${n} stjärnor">${n === 0 ? '0' : '☆'}</button>`).join('')}</div>
-      <label class="field" style="margin-top:8px">Kommentar (valfritt)<textarea id="cmt" maxlength="500" style="min-height:60px" placeholder="Hur blev det?"></textarea></label>
-      <div class="error" id="rErr" hidden></div>
-      <button class="btn block" id="rate">Spara betyg</button>`}</div>
-    <div id="cmts"><p class="hint">Laddar…</p></div>
+    ${ratingBlock(x)}
     <div class="actions">${x.isMine ? '<button class="btn danger" id="rm">Ta bort från community</button>' : '<button class="btn" id="rep">Anmäl recept</button>'}</div>
   `, (sheet) => {
     const save = $('#save', sheet);
     const communityRating = x.rating_count ? { avg: +x.rating_avg, count: x.rating_count } : null;
-    if (save) save.onclick = () => openEditor({ ...d, id: null, image: '', shared: true, sourceUrl: '', communityRating }, true);
+    if (save) save.onclick = () => openEditor({ ...d, id: null, image: '', shared: true, sourceUrl: '', communityRating, communityId: x.id }, true);
     const imp = $('#imp', sheet);
-    if (imp) imp.onclick = () => openAddChoice(url, { communityRating });
+    if (imp) imp.onclick = () => openAddChoice(url, { communityRating, communityId: x.id });
     const rm = $('#rm', sheet);
     if (rm) rm.onclick = async () => {
       if (!(await confirmSheet('Ta bort receptet från community?', 'Ta bort'))) return openCommunityRecipe(x);
@@ -1225,48 +1317,7 @@ function openCommunityRecipe(x) {
     if (rep) rep.onclick = () => reportSheet('Anmäl recept', 'Anmäl om innehållet är olämpligt, stötande eller reklam. Recept som anmäls av flera döljs automatiskt.',
       (cat, why) => community.report(x.id, why, cat), () => openCommunityRecipe(x));
 
-    let stars = -1;
-    const paint = () => sheet.querySelectorAll('[data-star]').forEach((b) => {
-      const n = +b.dataset.star;
-      b.classList.toggle('on', n === 0 ? stars === 0 : n <= stars);
-      if (n) b.textContent = n <= stars ? '★' : '☆';
-    });
-    sheet.querySelectorAll('[data-star]').forEach((b) => (b.onclick = () => { stars = +b.dataset.star; paint(); }));
-    const rate = $('#rate', sheet);
-    if (rate) rate.onclick = async () => {
-      const err = $('#rErr', sheet);
-      const cmt = $('#cmt', sheet).value.trim();
-      if (stars < 0) { err.textContent = 'Välj 0–5 stjärnor'; err.hidden = false; return; }
-      const problem = commentProblem(cmt);
-      if (problem) { err.textContent = problem; err.hidden = false; return; }
-      const p = await ensureProfile();
-      if (!p) return openCommunityRecipe(x);
-      try { await community.rate(x.id, stars, cmt); toast('Tack för ditt betyg'); loadCommunity(false); } catch (e) { toast('Misslyckades: ' + e.message); }
-      openCommunityRecipe(x);
-    };
-
-    community.listRatings(x.id).then((list) => {
-      const box = $('#cmts', sheet);
-      if (!box || !box.isConnected) return;
-      const mine = list.find((c) => c.isMine);
-      if (mine && $('#cmt', sheet)) { stars = mine.stars; $('#cmt', sheet).value = mine.comment || ''; paint(); $('#rate', sheet).textContent = 'Uppdatera betyg'; }
-      const shown = list.filter((c) => c.comment || c.isMine);
-      box.innerHTML = list.length
-        ? `<p class="hint">${list.length} betyg · snitt ${(list.reduce((a, c) => a + c.stars, 0) / list.length).toFixed(1).replace('.', ',')} ★</p>` + shown.map((c) => `
-          <div class="card" style="padding:10px 12px;margin-bottom:8px">
-            <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.username)}</b><span aria-label="${c.stars} av 5">${starRow(c.stars)}</span></div>
-            ${c.comment ? `<p style="margin:6px 0 0;white-space:pre-wrap">${esc(c.comment)}</p>` : ''}
-            <div style="text-align:right">${c.isMine || x.isMine ? `<button class="chip small" data-crm="${c.id}">Ta bort</button>` : ''}${c.isMine ? '' : ` <button class="chip small" data-crep="${c.id}">Anmäl</button>`}</div>
-          </div>`).join('')
-        : '<p class="hint">Inga betyg än.</p>';
-      box.querySelectorAll('[data-crm]').forEach((b) => (b.onclick = async () => {
-        if (!(await confirmSheet('Ta bort kommentaren och betyget?', 'Ta bort'))) return openCommunityRecipe(x);
-        try { await community.removeRating(b.dataset.crm); toast('Borttaget'); loadCommunity(false); } catch (e) { toast(e.message); }
-        openCommunityRecipe(x);
-      }));
-      box.querySelectorAll('[data-crep]').forEach((b) => (b.onclick = () => reportSheet('Anmäl kommentar', 'Kommentarer som anmäls av flera döljs automatiskt.',
-        (cat) => community.reportRating(b.dataset.crep, cat), () => openCommunityRecipe(x))));
-    }).catch((e) => { const box = $('#cmts', sheet); if (box) box.innerHTML = `<p class="hint">Kunde inte hämta betyg (${esc(e.message)}).</p>`; });
+    bindRating(sheet, x, () => openCommunityRecipe(x));
   });
 }
 

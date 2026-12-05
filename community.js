@@ -103,9 +103,11 @@ export async function list({ q = '', kind = 'mat', protein = '', page = 0, sort 
   const tail = `&limit=${PAGE}&offset=${page * PAGE}`;
   let rows;
   try {
+    noRatings = false;
     rows = await api(path + `&order=${sort === 'top' ? 'rating_avg.desc.nullslast,rating_count.desc,name.asc' : sort === 'az' ? 'name.asc' : 'created_at.desc'}` + tail);
   } catch (e) {
     if (!/rating/i.test(e.message)) throw e;
+    noRatings = true;
     // betyg.sql inte körd än: visa utan betyg
     rows = await api(path.replace(',rating_avg,rating_count', '') + `&order=${sort === 'az' ? 'name.asc' : 'created_at.desc'}` + tail);
   }
@@ -134,6 +136,15 @@ export async function removeById(id) {
 }
 
 // ---- Betyg och kommentarer (supabase/betyg.sql) ----
+let noRatings = false;
+export const ratingsMissing = () => noRatings;
+// Felet när betyg.sql inte är körd (tabellen eller kolumnerna saknas)
+export function isRatingsMissing(e) {
+  const m = String(e?.message || e);
+  const hit = /ratings|rating_avg|schema cache|does not exist|42P01|PGRST20/i.test(m);
+  if (hit) noRatings = true;
+  return hit;
+}
 export async function listRatings(recipeId) {
   const rows = await api(`/rest/v1/ratings?select=id,user_id,stars,comment,updated_at,profiles(username)&recipe_id=eq.${recipeId}&order=updated_at.desc&limit=100`);
   const me = currentUserId();
