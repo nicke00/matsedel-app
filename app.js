@@ -796,7 +796,7 @@ function shoppingItems() {
     const f = m.servings / (r.servings || 1);
     r.ingredients.forEach((i) => {
       const sw = findSwap(week, r.id, i.name);
-      items.push({ ...i, name: sw ? sw.to : i.name, amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, swapped: !!sw });
+      items.push({ ...i, name: sw ? sw.to : i.name, amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), swapped: !!sw });
     });
     const b = baseIngredient(r, m.servings);
     if (b) items.push({ ...b, recipe: r.name });
@@ -824,7 +824,7 @@ function shopRow(it) {
   const st = statusOf(it.key);
   const amount = [formatAmount(it.amount), it.unit].filter(Boolean).join(' ');
   return `<div class="shop-row ${st}">
-    <div class="txt" data-swap="${esc(it.key)}" role="button" style="cursor:pointer"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${(() => { const was = [...new Set((it.src || []).filter((x) => x.swapped).map((x) => x.orig))]; return was.length ? `ersätter ${esc(was.join(', ').toLowerCase())} · ` : ''; })()}${esc(it.recipes.join(', '))}</small></div>
+    <div class="txt" data-swap="${esc(it.key)}" role="button" style="cursor:pointer"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${(() => { const sw = (it.src || []).filter((x) => x.swapped); if (!sw.length) return esc(it.recipes.join(', ')); const was = [...new Map(sw.map((x) => [x.recipe, x])).values()].map((x) => `${x.origLine.toLowerCase()} i ${x.recipe}`); const rest = it.recipes.filter((n) => !sw.some((x) => x.recipe === n)); return esc('ersätter ' + was.join(', ') + (rest.length ? ' · ' + rest.join(', ') : '')); })()}</small></div>
     <div class="seg" data-key="${esc(it.key)}">
       <button class="buy ${st === 'buy' ? 'on' : ''}" data-s="buy">Handla</button>
       <button class="have ${st === 'have' ? 'on' : ''}" data-s="have">Har hemma</button>
@@ -918,11 +918,14 @@ function openSwap(it) {
     <label class="field">Ersätt med<input id="to" autocomplete="off" placeholder="T.ex. matlagningsgrädde" value=""></label>
     ${swapSuggestions(swapped.length ? orig : it.name).length ? `<div class="chips" style="margin:-4px 0 10px">${swapSuggestions(swapped.length ? orig : it.name).map((x) => `<button type="button" class="chip small" data-sug="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
     ${occ.length > 1 ? `<div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Gäller recept</div>
-      ${occ.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-occ="${i}" checked> ${esc(x.recipe)}</label>`).join('')}` : `<p class="hint">Recept: ${esc(occ[0].recipe)}</p>`}
+      ${occ.map((x, i) => `<label class="occ" style="display:flex;gap:10px;align-items:center;margin:6px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line)"><input type="checkbox" data-occ="${i}" checked><span><b style="font-weight:600">${esc(x.recipe)}</b><small style="display:block;color:var(--muted)">${esc(x.origLine)}</small></span></label>`).join('')}` : `<p class="hint">Från <b>${esc(occ[0].recipe)}</b>: ${esc(occ[0].origLine)}</p>`}
     <div class="actions">${swapped.length ? `<button class="btn" id="undo">Ångra (${esc([...new Set(swapped.map((x) => x.orig))].join(', '))})</button>` : '<button class="btn" id="cancel">Avbryt</button>'}<button class="btn primary" id="ok">Byt</button></div>
   `, (sheet) => {
     const to = $('#to', sheet);
     sheet.querySelectorAll('[data-sug]').forEach((b) => (b.onclick = () => { to.value = b.dataset.sug; }));
+    // markera de rader som bytet gäller
+    const mark = () => sheet.querySelectorAll('[data-occ]').forEach((c) => { const l = c.closest('.occ'); l.style.borderColor = c.checked ? 'var(--green)' : 'var(--line)'; l.style.opacity = c.checked ? '1' : '.6'; });
+    sheet.querySelectorAll('[data-occ]').forEach((c) => (c.onchange = mark)); mark();
     const cancel = $('#cancel', sheet); if (cancel) cancel.onclick = closeSheet;
     const undo = $('#undo', sheet);
     if (undo) undo.onclick = async () => {
