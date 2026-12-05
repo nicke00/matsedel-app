@@ -835,6 +835,9 @@ function openSettings() {
     <h2>Inställningar</h2>
     ${sync.syncConfigured ? `<div class="section-title"><span>Hushåll och synk</span></div>
     <button class="btn block" id="hh">${esc(syncLabel())}</button>` : ''}
+    <div class="section-title"><span>Utseende</span></div>
+    <div class="seg theme-seg" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" class="${(localStorage.getItem('matsedel.theme') || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="hint">Auto följer telefonens inställning.</p>
     <div class="section-title"><span>Säkerhetskopia</span></div>
     <p class="hint">Allt sparas i telefonen${sync.syncState().household ? ' och synkas med hushållet' : ''}. En kopia kan användas för att flytta data, t.ex. in i ett hushåll.</p>
     <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
@@ -847,6 +850,13 @@ function openSettings() {
   `, (sheet) => {
     const hh = $('#hh', sheet);
     if (hh) hh.onclick = openHousehold;
+    $('#themeSeg', sheet).onclick = (e) => {
+      const btn = e.target.closest('button[data-theme]');
+      if (!btn) return;
+      localStorage.setItem('matsedel.theme', btn.dataset.theme);
+      window.applyTheme?.();
+      $('#themeSeg', sheet).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+    };
     $('#exp', sheet).onclick = async () => {
       const dump = await storage.exportAll();
       const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });

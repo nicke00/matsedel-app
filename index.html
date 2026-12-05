@@ -3,7 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2f6f4f">
+  <meta name="theme-color" content="#f6f5f1">
+  <script>
+    // Ljust/mörkt läge före första ritningen (ingen vit blixt). Val: auto | light | dark, sparas bara i den här telefonen.
+    (function () {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      function apply() {
+        var pref = localStorage.getItem('matsedel.theme') || 'auto';
+        var dark = pref === 'dark' || (pref === 'auto' && mq.matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.content = dark ? '#111413' : '#f6f5f1';
+      }
+      window.applyTheme = apply;
+      apply();
+      mq.addEventListener ? mq.addEventListener('change', apply) : mq.addListener(apply);
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Matsedel">

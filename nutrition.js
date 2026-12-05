@@ -284,12 +284,12 @@ export function estimateKcal(recipe) {
 
 // ---------- Proteintyp (för färgkodning) ----------
 export const PROTEINS = {
-  kyckling: { label: 'Kyckling', color: '#d99a00' },
-  nöt: { label: 'Nöt & lamm', color: '#c0392b' },
-  fläsk: { label: 'Fläsk', color: '#d9649a' },
-  färs: { label: 'Färs', color: '#8a5a3c' },
-  fisk: { label: 'Fisk & skaldjur', color: '#2f74d0' },
-  vego: { label: 'Vegetariskt', color: '#2e9d4f' },
+  kyckling: { label: 'Kyckling', color: 'var(--p-chicken)' },
+  nöt: { label: 'Nöt & lamm', color: 'var(--p-beef)' },
+  fläsk: { label: 'Fläsk', color: 'var(--p-pork)' },
+  färs: { label: 'Färs', color: 'var(--p-mince)' },
+  fisk: { label: 'Fisk & skaldjur', color: 'var(--p-fish)' },
+  vego: { label: 'Vegetariskt', color: 'var(--p-veg)' },
 };
 const PROTEIN_RE = [
   ['färs', /färs|köttbullar|hamburgare|burgare/],
@@ -316,7 +316,7 @@ export function proteinType(recipe) {
 }
 
 // ---------- Mat eller bakverk ----------
-export const BAKE = { label: 'Bakverk', color: '#8e6bbf' };
+export const BAKE = { label: 'Bakverk', color: 'var(--p-bake)' };
 const BAKE_NAME = /kaka|kakor|bulle|bullar|tårta|muffins?|cupcake|bröd|limpa|frallor|scones|cookies|kladdkaka|cheesecake|brownie|biskvi|småkak|dessert|glass|pannacotta|mousse|smulpaj|äppelpaj|blåbärspaj|mazarin|semla|semlor|lussekatt|pepparkak|maräng|wienerbröd|croissant|munk|donut|pralin|tryffel|fudge|kola/;
 // Gissning: bakverk om namnet säger det, eller om det finns mjöl + socker + jäst/bakpulver och inget kött/fisk
 export function guessKind(r) {
