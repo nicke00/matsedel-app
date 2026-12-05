@@ -297,3 +297,16 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .r-pill b { color: var(--star-strong); opacity: calc(.3 + var(--lvl, .5) * .7); }
 .r-pill.r-top { background: var(--star-top); color: var(--on-star); }
 .r-pill.r-top b { color: inherit; opacity: 1; }
+
+/* Hopfällbara sektioner (t.ex. Inställningar) */
+.fold { border-top: 1px solid var(--line); margin-top: 14px; }
+.fold:last-of-type { border-bottom: 1px solid var(--line); }
+.fold summary {
+  list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+}
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .2s; margin-right: 4px; }
+.fold[open] summary::after { transform: rotate(-135deg); }
+.fold[open] { padding-bottom: 14px; }
+.fold + .fold { margin-top: 0; }

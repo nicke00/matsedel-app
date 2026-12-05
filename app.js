@@ -900,15 +900,17 @@ function openSettings() {
     <div class="section-title"><span>Utseende</span></div>
     <div class="seg theme-seg" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" class="${(localStorage.getItem('matsedel.theme') || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="hint">Auto följer telefonens inställning.</p>
-    <div class="section-title"><span>Säkerhetskopia</span></div>
+    <details class="fold"><summary>Säkerhetskopia</summary>
     <p class="hint">Allt sparas i telefonen${sync.syncState().household ? ' och synkas med hushållet' : ''}. En kopia kan användas för att flytta data, t.ex. in i ett hushåll.</p>
     <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
-    <div class="section-title"><span>Avancerat</span></div>
+    </details>
+    <details class="fold"><summary>Avancerat</summary>
     <label class="field">Egen proxy för receptimport (valfritt)
       <input id="proxy" placeholder="https://min-proxy.workers.dev/?url={url}" value="${esc(state.settings.proxy)}">
     </label>
     <p class="hint">Lämna tomt för att använda gratis publika proxyer.</p>
     <div class="actions"><button class="btn primary" id="saveSet">Spara</button></div>
+    </details>
   `, (sheet) => {
     const hh = $('#hh', sheet);
     if (hh) hh.onclick = openHousehold;
