@@ -261,11 +261,13 @@ function renderRecipes(view) {
   const fab = document.createElement('button');
   fab.className = 'fab';
   fab.textContent = '+ Nytt recept';
-  fab.onclick = openAddChoice;
+  fab.onclick = () => openAddChoice();
   document.body.appendChild(fab);
 }
 
 function openAddChoice(prefill = '', extra = {}) {
+  if (typeof prefill !== 'string') prefill = ''; // skydd: ett klickevent får aldrig bli en länk
+  if (!extra || typeof extra !== 'object' || extra instanceof Event) extra = {};
   openSheet(`
     <h2>Lägg till recept</h2>
     <label class="field">Importera från länk
