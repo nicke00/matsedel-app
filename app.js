@@ -197,8 +197,22 @@ const fmtAvg = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.
 // Betyg som liten guldbricka efter receptnamnet. Neutral bricka, stjärnan lyser starkare ju högre betyg (--lvl 0–1), 5 = helt guld
 const ratingPill = (avg, label) => `<span class="r-pill${avg >= 4.75 ? ' r-top' : ''}" style="--lvl:${Math.max(0, Math.min(1, (avg - 1) / 4)).toFixed(2)}" role="img" aria-label="${label}: ${fmtAvg(avg)} av 5"><b>★</b>${fmtAvg(avg)}</span>`;
 
+// Minst kcal / Mest protein per portion; recept utan uppskattning hamnar sist
+const nutriKey = (r, sort) => { const e = estimateKcal(withBase(r)); return !e ? null : sort === 'kcal' ? e.perPortion : -e.proteinPerPortion; };
+function nutriSort(list, sort, get = (r) => r) {
+  const k = new Map(list.map((r) => [r, nutriKey(get(r), sort)]));
+  const name = (r) => get(r).name || r.name || '';
+  return list.sort((a, b) => {
+    const x = k.get(a), y = k.get(b);
+    if (x != null && y != null && x !== y) return x - y;
+    if (x != null && y == null) return -1;
+    if (y != null && x == null) return 1;
+    return name(a).localeCompare(name(b), 'sv');
+  });
+}
+
 function recipeSort(a, b) {
-  if (state.sort !== 'az') {
+  if (state.sort === 'pop') {
     const ra = sortRating(a), rb = sortRating(b);
     if (ra && rb && (ra.avg !== rb.avg || ra.count !== rb.count)) return rb.avg - ra.avg || rb.count - ra.count;
     if (ra && !rb) return -1;
@@ -219,11 +233,12 @@ function renderRecipes(view) {
     .filter((r) => state.kind === 'bak' || !state.protein || proteinType(r) === state.protein)
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)))
     .sort(recipeSort);
+  if (state.sort === 'kcal' || state.sort === 'protein') nutriSort(list, state.sort);
 
   view.innerHTML = `
     <div class="seg kind-seg"><button class="${state.kind === 'mat' ? 'on' : ''}" data-kind="mat">Mat</button><button class="${state.kind === 'bak' ? 'on' : ''}" data-kind="bak">Bakverk</button></div>
     <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
-    ${sortSelect('rsort', state.sort, [['pop', 'Popularitet'], ['az', 'A–Ö']])}
+    ${sortSelect('rsort', state.sort, [['pop', 'Popularitet'], ['az', 'A–Ö'], ['kcal', 'Minst kcal'], ['protein', 'Mest protein']])}
     <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade & delade']]
       .map(([k, l]) => `<button class="chip small ${state.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
     ${state.kind === 'bak' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${state.protein === k ? 'on' : ''}" data-prot="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
@@ -1195,6 +1210,8 @@ async function loadCommunity(reset = true) {
   try {
     const rows = await community.list({ q: comm.q, kind: comm.kind, protein: comm.kind === 'mat' ? comm.protein : '', page: comm.page, sort: comm.sort });
     comm.items = reset ? rows : [...comm.items, ...rows];
+    // kcal/protein räknas i appen, så de sorteras bland de hämtade recepten
+    if (comm.sort === 'kcal' || comm.sort === 'protein') nutriSort(comm.items, comm.sort, (x) => x.data);
     comm.done = rows.length < community.PAGE_SIZE;
   } catch (e) { comm.error = e.message; }
   comm.loading = false;
@@ -1214,7 +1231,7 @@ function renderCommunity(view, fetch = true) {
     <div class="seg kind-seg"><button class="${comm.kind === 'mat' ? 'on' : ''}" data-ck="mat">Mat</button><button class="${comm.kind === 'bak' ? 'on' : ''}" data-ck="bak">Bakverk</button><button class="${comm.kind === 'extern' ? 'on' : ''}" data-ck="extern">Externa</button></div>
     ${comm.kind === 'extern' ? '<p class="hint">Recept från andra sajter som användare rekommenderar. Öppna länken för att läsa, eller importera till dina recept.</p>' : ''}
     <input class="search" type="search" placeholder="Sök i community" value="${esc(comm.q)}">
-    ${sortSelect('csort', comm.sort, [['top', 'Popularitet'], ['az', 'A–Ö'], ['new', 'Nyast']])}
+    ${sortSelect('csort', comm.sort, [['top', 'Popularitet'], ['az', 'A–Ö'], ['new', 'Nyast'], ...(comm.kind === 'extern' ? [] : [['kcal', 'Minst kcal'], ['protein', 'Mest protein']])])}
     ${comm.kind !== 'mat' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
     ${comm.error ? `<p class="error">${esc(comm.error)}</p>` : ''}
     ${community.ratingsMissing() ? '<p class="error">Betyg är inte aktiverat i databasen än. Kör filen supabase/betyg.sql i Supabase (SQL Editor).</p>' : ''}
