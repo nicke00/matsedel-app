@@ -15,7 +15,8 @@ const state = {
   recipes: [],
   plan: { weeks: {} }, // weeks['2026-W49'] = 7 dagar, per dag: [{ id, recipeId, servings }]
   weekOffset: 0,
-  cat: 'alla',         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
+  cat: 'alla',
+  shopSpan: 1,         // antal veckor som visas tillsammans på Inköp         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
   shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
   settings: { proxy: '' },
 };
@@ -618,9 +619,10 @@ function openRecipePicker(day) {
 }
 
 // ---------- Inköp ----------
+const spanOffsets = () => Array.from({ length: state.shopSpan }, (_, i) => state.weekOffset + i);
 function shoppingItems() {
   const items = [];
-  days().forEach((d) => d.forEach((m) => {
+  spanOffsets().flatMap((o) => days(o)).forEach((d) => d.forEach((m) => {
     const r = recipeById(m.recipeId);
     if (!r) return;
     const f = m.servings / (r.servings || 1);
@@ -631,9 +633,15 @@ function shoppingItems() {
   return mergeIngredients(items, shopInfo);
 }
 // Bockningar och egna varor sparas per vecka
-const sk = (key) => weekKey(state.weekOffset) + '|' + key;
+const sk = (key) => weekKey(state.weekOffset) + (state.shopSpan > 1 ? '+' + state.shopSpan : '') + '|' + key;
 const statusOf = (key) => state.shop.status[sk(key)] || 'buy';
-const weekExtras = () => state.shop.extras.filter((e) => e.week === weekKey(state.weekOffset));
+const weekExtras = () => { const ks = spanOffsets().map((o) => weekKey(o)); return state.shop.extras.filter((e) => ks.includes(e.week)); };
+function spanHtml() {
+  return `<div class="chips" style="margin-bottom:10px">${[1, 2, 3, 4].map((n) => `<button class="chip small ${state.shopSpan === n ? 'on' : ''}" data-span="${n}">${n === 1 ? '1 vecka' : n + ' veckor'}</button>`).join('')}</div>`;
+}
+function bindSpan(view) {
+  view.querySelectorAll('[data-span]').forEach((b) => (b.onclick = () => { state.shopSpan = +b.dataset.span; render(); }));
+}
 
 function updateBadge() {
   const n = shoppingItems().filter((i) => statusOf(i.key) === 'buy').length + weekExtras().filter((e) => !e.have).length;
@@ -659,12 +667,13 @@ function renderShop(view) {
   const have = items.filter((i) => statusOf(i.key) === 'have');
   const extras = weekExtras();
   if (!items.length && !extras.length) {
-    view.innerHTML = weekNavHtml() + `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
-    bindExtra(view); bindWeekNav(view);
+    view.innerHTML = weekNavHtml() + spanHtml() + `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
+    bindExtra(view); bindWeekNav(view); bindSpan(view);
     return;
   }
   view.innerHTML = `
-    ${weekNavHtml()}
+    ${weekNavHtml()}${spanHtml()}
+    ${state.shopSpan > 1 ? `<p class="hint" style="margin-top:-4px">Sammanlagt v.${isoWeek(mondayOf(state.weekOffset)).week}–${isoWeek(mondayOf(state.weekOffset + state.shopSpan - 1)).week}</p>` : ''}
     <div class="summary">
       <div class="pill buy">${buy.length + extras.filter((e) => !e.have).length} att handla</div>
       <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>
@@ -697,7 +706,7 @@ function renderShop(view) {
     await save('shop'); render();
   }));
   $('#share2', view).onclick = shareList;
-  bindWeekNav(view);
+  bindWeekNav(view); bindSpan(view);
   bindExtra(view);
 }
 
