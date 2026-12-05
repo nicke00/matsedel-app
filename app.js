@@ -900,6 +900,8 @@ function openSettings() {
     <div class="section-title"><span>Utseende</span></div>
     <div class="seg theme-seg" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" class="${(localStorage.getItem('matsedel.theme') || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="hint">Auto följer telefonens inställning.</p>
+    <div class="seg theme-seg" id="seasonSeg" style="margin-top:10px">${[['on', 'Säsongseffekter på'], ['off', 'Av']].map(([k, l]) => `<button type="button" data-season="${k}" class="${(localStorage.getItem('matsedel.season') || 'on') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="hint">Snö i december, tomte i jul, raketer på nyår m.m. i rubriken.</p>
     <details class="fold"><summary>Säkerhetskopia</summary>
     <p class="hint">Allt sparas i telefonen${sync.syncState().household ? ' och synkas med hushållet' : ''}. En kopia kan användas för att flytta data, t.ex. in i ett hushåll.</p>
     <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
@@ -915,6 +917,13 @@ function openSettings() {
     const hh = $('#hh', sheet);
     if (hh) hh.onclick = openHousehold;
     bindSyncStatus(sheet);
+    $('#seasonSeg', sheet).onclick = (e) => {
+      const btn = e.target.closest('button[data-season]');
+      if (!btn) return;
+      localStorage.setItem('matsedel.season', btn.dataset.season);
+      window.applySeason?.();
+      $('#seasonSeg', sheet).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+    };
     $('#themeSeg', sheet).onclick = (e) => {
       const btn = e.target.closest('button[data-theme]');
       if (!btn) return;

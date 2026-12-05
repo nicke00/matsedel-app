@@ -30,6 +30,7 @@
   --star-soft: #fdf1d6;
   --star-strong: #e0a000;
   --on-star: #2b1d00;
+  --snow: #a9bccb;
   --star-top: color-mix(in srgb, var(--star-strong) 45%, var(--card));
   --radius: 14px;
   --tabbar: 64px;
@@ -68,6 +69,7 @@
   --star: #f5c451;
   --star-soft: #3b3017;
   --star-strong: #f5c451;
+  --snow: #e9f1f7;
   --on-star: #1a1100;
   --star-top: color-mix(in srgb, var(--star-strong) 78%, #000);
   color-scheme: dark;
@@ -259,6 +261,7 @@ label.field textarea { min-height: 120px; resize: vertical; }
 
 /* Val av utseende i Inställningar */
 .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin-bottom: 4px; }
+#seasonSeg { grid-template-columns: 2fr 1fr; }
 .theme-seg button { height: 40px; font-size: 14px; }
 .theme-seg button.on { background: var(--green); color: var(--on-green); }
 
@@ -310,3 +313,26 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .fold[open] summary::after { transform: rotate(-135deg); }
 .fold[open] { padding-bottom: 14px; }
 .fold + .fold { margin-top: 0; }
+
+/* Säsongseffekter i rubriken (seasonal.js) */
+.season { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.topbar > :not(.season) { position: relative; z-index: 1; }
+.season .flake { position: absolute; top: -8px; border-radius: 50%; background: var(--snow); opacity: .85; animation: flake linear infinite; }
+@keyframes flake { to { transform: translate(var(--drift), 90px); opacity: 0; } }
+.season .burst { position: absolute; width: 0; height: 0; }
+.season .burst i { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--c); opacity: 0;
+  animation: spark 2.8s ease-out infinite; animation-delay: inherit; transform: rotate(var(--a)) translateY(0); }
+@keyframes spark { 0% { opacity: 0; transform: rotate(var(--a)) translateY(0); } 8% { opacity: 1; } 45% { opacity: .9; transform: rotate(var(--a)) translateY(-30px); } 60%, 100% { opacity: 0; transform: rotate(var(--a)) translateY(-35px); } }
+.season .float { position: absolute; bottom: -14px; font-style: normal; font-size: 12px; color: #ef6a8a; opacity: .7; animation: floatUp linear infinite; }
+@keyframes floatUp { to { transform: translateY(-90px); opacity: 0; } }
+.season .petal { position: absolute; top: -12px; font-style: normal; font-size: 11px; color: #f2c94c; opacity: .8; animation: flake linear infinite; }
+.s-easter .season .petal { color: #f5d76e; font-size: 16px; }
+/* Liten symbol efter rubriken på högtidsdagar */
+.s-xmas .topbar h1::after, .s-easter .topbar h1::after, .s-midsummer .topbar h1::after, .s-hearts .topbar h1::after {
+  display: inline-block; margin-left: 8px; font-size: .8em; animation: bob 2.4s ease-in-out infinite; }
+.s-xmas .topbar h1::after { content: "🎅"; }
+.s-easter .topbar h1::after { content: "🐣"; }
+.s-midsummer .topbar h1::after { content: "🌼"; }
+.s-hearts .topbar h1::after { content: "❤️"; }
+@keyframes bob { 50% { transform: translateY(-3px) rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .topbar h1::after { animation: none !important; } }
