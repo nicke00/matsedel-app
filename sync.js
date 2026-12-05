@@ -82,7 +82,7 @@ function markAllDirty(values) {
 }
 
 // ---------- HTTP ----------
-async function api(path, { method = 'GET', body, auth = true, headers = {} } = {}) {
+export async function api(path, { method = 'GET', body, auth = true, headers = {} } = {}) {
   if (auth) await ensureFreshToken();
   const res = await fetch(SUPABASE_URL + path, {
     method,
@@ -169,8 +169,8 @@ export async function joinHousehold(code) {
 // Lämna hushållet: telefonens data finns kvar och appen fortsätter lokalt
 export async function leaveHousehold() {
   const hh = meta.household?.id;
-  if (hh && meta.session?.user_id) {
-    await api(`/rest/v1/members?household_id=eq.${hh}&user_id=eq.${meta.session.user_id}`, { method: 'DELETE' });
+  if (hh && currentUserId()) {
+    await api(`/rest/v1/members?household_id=eq.${hh}&user_id=eq.${currentUserId()}`, { method: 'DELETE' });
   }
   stopPolling();
   meta.household = null; meta.cursor = null; meta.dirty = {}; mirror = {};
@@ -247,6 +247,11 @@ function startPolling() {
   timer = setInterval(() => { if (document.visibilityState === 'visible') syncNow().catch(() => {}); }, POLL_MS);
 }
 function stopPolling() { clearInterval(timer); timer = null; }
+
+export function currentUserId() {
+  if (meta.session?.user_id) return meta.session.user_id;
+  try { return JSON.parse(atob(meta.session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || null; } catch { return null; }
+}
 
 export function syncState() {
   return {

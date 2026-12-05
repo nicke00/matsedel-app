@@ -33,7 +33,7 @@ main { padding: 4px 16px calc(var(--tabbar) + var(--safe-b) + 90px); max-width: 
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tabbar) + var(--safe-b)); padding-bottom: var(--safe-b);
   background: rgba(255,255,255,.96); border-top: 1px solid var(--line);
   backdrop-filter: blur(8px);
@@ -192,3 +192,7 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .kind-seg { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .kind-seg button { height: 40px; font-size: 15px; }
 .kind-seg button.on { background: var(--green); color: #fff; }
+.comm-meta { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+.warn { background: var(--orange-soft); color: #7a3a14; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
+.sticky-head { position: sticky; top: -8px; z-index: 2; background: var(--bg); padding: 8px 0; margin: -8px 0 4px; }
+.sticky-head h2 { margin: 0; }

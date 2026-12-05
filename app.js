@@ -8,6 +8,7 @@ import { localAdapter } from './storage.js';
 import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
+import * as community from './community.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -129,6 +130,10 @@ function render() {
     $('#title').textContent = 'Veckans mat';
     actions.innerHTML = '';
     renderWeek(view);
+  } else if (state.tab === 'community') {
+    $('#title').textContent = 'Community';
+    actions.innerHTML = '';
+    renderCommunity(view);
   } else {
     $('#title').textContent = 'Inköpslista';
     actions.innerHTML = `<button class="icon-btn" id="shareBtn" aria-label="Dela listan">${ICON.share}</button>`;
@@ -299,9 +304,12 @@ function openRecipe(id) {
     ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
     ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
     <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="share">Dela</button><button class="btn" id="edit">Redigera</button></div>
+    ${sync.syncConfigured ? `<button class="btn block" id="pub" style="margin-top:8px">${community.mine.has(r.id) ? '✓ Publikt i community · ta tillbaka' : 'Publicera i community'}</button>` : ''}
   `, (sheet) => {
     $('#plan', sheet).onclick = () => openDayPicker(id);
     $('#edit', sheet).onclick = () => openEditor(r);
+    const pub = $('#pub', sheet);
+    if (pub) pub.onclick = () => togglePublish(r);
     $('#share', sheet).onclick = async () => {
       const link = await recipeLink(r);
       const text = `Recept: ${r.name}\nLägg in i Matsedel-appen: Nytt recept → klistra in länken.\n${link}`;
@@ -311,6 +319,7 @@ function openRecipe(id) {
     };
     $('#del', sheet).onclick = async () => {
       if (!(await confirmSheet(`Ta bort "${r.name}"?`, 'Ta bort'))) return openRecipe(id);
+      if (community.mine.has(id)) community.unpublish(id).catch(() => {});
       state.recipes = state.recipes.filter((x) => x.id !== id);
       for (const k of Object.keys(state.plan.weeks)) state.plan.weeks[k] = state.plan.weeks[k].map((d) => d.filter((m) => m.recipeId !== id));
       await save('recipes'); await save('plan');
@@ -354,7 +363,7 @@ function openEditor(recipe, isImport = false) {
   const base = { type: r.base?.type || '', kind: r.base?.kind || '' };
   let kind = r.kind || (r.id ? 'mat' : isImport ? guessKind(r) : state.kind);
   openSheet(`
-    <h2>${r.id ? 'Redigera recept' : isImport ? 'Importerat recept' : 'Nytt recept'}</h2>
+    <div class="sheet-head sticky-head"><h2>${r.id ? 'Redigera recept' : isImport ? 'Importerat recept' : 'Nytt recept'}</h2><button class="btn primary small" id="saveTop">Spara</button></div>
     <label class="field">Namn<input id="name" value="${esc(r.name)}" placeholder="T.ex. Lasagne"></label>
     <div class="seg kind-seg" id="kindSeg"></div>
     <label class="field">Portioner<input id="servings" type="number" inputmode="numeric" min="1" value="${r.servings}"></label>
@@ -453,9 +462,10 @@ function openEditor(recipe, isImport = false) {
       bindRemove();
     };
     $('#cancel', sheet).onclick = closeSheet;
+    $('#saveTop', sheet).onclick = () => $('#save', sheet).click();
     $('#save', sheet).onclick = async () => {
       const name = $('#name', sheet).value.trim();
-      if (!name) { const e = $('#err', sheet); e.textContent = 'Receptet behöver ett namn.'; e.hidden = false; return; }
+      if (!name) { const e = $('#err', sheet); e.textContent = 'Receptet behöver ett namn.'; e.hidden = false; toast('Receptet behöver ett namn'); $('#name', sheet).focus(); return; }
       const ingredients = [...ings.querySelectorAll('.ing-row')].map((row) => {
         const amountRaw = row.querySelector('[data-f=amount]').value.trim();
         const parsed = amountRaw ? parseIngredientLine(amountRaw + ' x') : null;
@@ -484,6 +494,8 @@ function openEditor(recipe, isImport = false) {
         state.recipes.push(data);
       }
       await save('recipes');
+      if (community.mine.has(data.id)) community.publish(data, proteinType(data)).catch(() => {});
+      else if (!r.id && community.getProfile()?.default_public) community.publish(data, proteinType(data)).then(() => toast('Publicerat i community')).catch(() => {});
       state.kind = kind;
       closeSheet(); render(); toast('Receptet sparades');
     };
@@ -940,6 +952,119 @@ function openHousehold() {
   });
 }
 
+// ---------- Community ----------
+async function ensureProfile() {
+  if (!sync.syncState().loggedIn) { toast('Logga in först för att använda community'); openHousehold(); return null; }
+  const p = community.getProfile() || (await community.loadProfile());
+  if (p) return p;
+  return new Promise((resolve) => {
+    openSheet(`
+      <h2>Välj användarnamn</h2>
+      <p class="warn">Det du publicerar syns för alla som använder appen, tillsammans med ditt användarnamn. Bilder, e-post och hushåll delas aldrig.</p>
+      <label class="field">Användarnamn<input id="un" autocapitalize="none" autocomplete="nickname" maxlength="20" placeholder="t.ex. nicke"></label>
+      <p class="hint">3–20 tecken: a–z, 0–9 eller _</p>
+      <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dp"> Publicera mina nya recept automatiskt</label>
+      <div class="error" id="err" hidden></div>
+      <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="ok">Spara</button></div>
+    `, (sheet) => {
+      $('#no', sheet).onclick = () => { closeSheet(); resolve(null); };
+      $('#ok', sheet).onclick = async () => {
+        try { const p2 = await community.saveProfile($('#un', sheet).value, $('#dp', sheet).checked); closeSheet(); resolve(p2); }
+        catch (e) { $('#err', sheet).textContent = e.message; $('#err', sheet).hidden = false; }
+      };
+    });
+  });
+}
+
+async function togglePublish(r) {
+  if (community.mine.has(r.id)) {
+    if (!(await confirmSheet(`Ta bort "${r.name}" från community? Ditt eget recept finns kvar.`, 'Ta bort'))) return openRecipe(r.id);
+    try { await community.unpublish(r.id); toast('Borttaget från community'); } catch (e) { toast('Misslyckades: ' + e.message); }
+    return openRecipe(r.id);
+  }
+  const p = await ensureProfile();
+  if (!p) return;
+  if (!(await confirmSheet(`Publicera "${r.name}"? Det syns för alla som använder appen, med användarnamnet ${p.username}.`, 'Publicera'))) return openRecipe(r.id);
+  try { await community.publish(r, proteinType(r)); toast('Publicerat i community'); } catch (e) { toast('Misslyckades: ' + e.message); }
+  openRecipe(r.id);
+}
+
+const comm = { q: '', kind: 'mat', protein: '', page: 0, items: [], loading: false, done: false, error: '' };
+
+async function loadCommunity(reset = true) {
+  if (reset) { comm.page = 0; comm.items = []; comm.done = false; }
+  comm.loading = true; comm.error = '';
+  if (state.tab === 'community') renderCommunity($('#view'), false);
+  try {
+    const rows = await community.list({ q: comm.q, kind: comm.kind, protein: comm.kind === 'bak' ? '' : comm.protein, page: comm.page });
+    comm.items = reset ? rows : [...comm.items, ...rows];
+    comm.done = rows.length < community.PAGE_SIZE;
+  } catch (e) { comm.error = e.message; }
+  comm.loading = false;
+  if (state.tab === 'community') renderCommunity($('#view'), false);
+}
+
+function renderCommunity(view, fetch = true) {
+  if (!sync.syncConfigured) { view.innerHTML = '<div class="empty"><p>Community kräver att synken är påslagen.</p></div>'; return; }
+  if (!sync.syncState().loggedIn) {
+    view.innerHTML = `<div class="empty"><div class="big">👥</div><p>Här hittar du recept som andra användare av appen har gjort publika. Logga in för att se dem och dela dina egna.</p><button class="btn primary" id="li">Logga in</button></div>`;
+    $('#li', view).onclick = openHousehold;
+    return;
+  }
+  if (fetch) { loadCommunity(); return; }
+  view.innerHTML = `
+    <p class="hint" style="margin-top:0">Recept som andra har valt att göra publika. Tryck för att se och spara en egen kopia.</p>
+    <div class="seg kind-seg"><button class="${comm.kind === 'mat' ? 'on' : ''}" data-ck="mat">Mat</button><button class="${comm.kind === 'bak' ? 'on' : ''}" data-ck="bak">Bakverk</button></div>
+    <input class="search" type="search" placeholder="Sök i community" value="${esc(comm.q)}">
+    ${comm.kind === 'bak' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
+    ${comm.error ? `<p class="error">${esc(comm.error)}</p>` : ''}
+    ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="border-left:5px solid ${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color}">
+      <div class="thumb">${iconFor(x.data)}</div>
+      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)} · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}</p></div>
+    </div>`).join('')}
+    ${comm.loading ? '<p class="hint" style="text-align:center">Laddar…</p>' : ''}
+    ${!comm.loading && !comm.items.length && !comm.error ? '<div class="empty"><p>Inga publika recept här än. Publicera ett eget från receptvyn!</p></div>' : ''}
+    ${!comm.loading && !comm.done && comm.items.length ? '<button class="btn block" id="more">Visa fler</button>' : ''}
+  `;
+  view.querySelectorAll('[data-ck]').forEach((b) => (b.onclick = () => { comm.kind = b.dataset.ck; loadCommunity(); }));
+  view.querySelectorAll('[data-cp]').forEach((b) => (b.onclick = () => { comm.protein = comm.protein === b.dataset.cp ? '' : b.dataset.cp; loadCommunity(); }));
+  const search = $('.search', view);
+  search.onchange = () => { comm.q = search.value; loadCommunity(); };
+  search.onkeydown = (e) => { if (e.key === 'Enter') search.blur(); };
+  view.querySelectorAll('[data-ci]').forEach((el) => (el.onclick = () => openCommunityRecipe(comm.items[+el.dataset.ci])));
+  const more = $('#more', view); if (more) more.onclick = () => { comm.page++; loadCommunity(false); };
+}
+
+function openCommunityRecipe(x) {
+  const d = x.data;
+  openSheet(`
+    <h2>${esc(x.display)}</h2>
+    <p class="hint">${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)} · ${d.servings} portioner</p>
+    <button class="btn primary block" id="save">Spara en kopia hos mig</button>
+    <div class="section-title"><span>Ingredienser</span></div>
+    <ul class="detail-list">${(d.ingredients || []).map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
+    ${d.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(d.instructions)}</div>` : ''}
+    <div class="actions">${x.isMine ? '<button class="btn danger" id="rm">Ta bort från community</button>' : '<button class="btn" id="rep">Anmäl</button>'}</div>
+  `, (sheet) => {
+    $('#save', sheet).onclick = () => openEditor({ ...d, id: null, image: '', shared: true, sourceUrl: d.sourceUrl || '' }, true);
+    const rm = $('#rm', sheet);
+    if (rm) rm.onclick = async () => {
+      if (!(await confirmSheet('Ta bort receptet från community?', 'Ta bort'))) return openCommunityRecipe(x);
+      try { await community.removeById(x.id); await community.refreshMine(); closeSheet(); loadCommunity(); toast('Borttaget'); } catch (e) { toast(e.message); }
+    };
+    const rep = $('#rep', sheet);
+    if (rep) rep.onclick = () => openSheet(`
+      <h2>Anmäl recept</h2>
+      <p class="hint">Anmäl om innehållet är olämpligt, stötande eller reklam. Recept som anmäls av flera döljs automatiskt.</p>
+      <label class="field">Orsak (valfritt)<textarea id="why" maxlength="300" style="min-height:80px"></textarea></label>
+      <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="go">Skicka anmälan</button></div>
+    `, (sh) => {
+      $('#no', sh).onclick = closeSheet;
+      $('#go', sh).onclick = async () => { try { await community.report(x.id, $('#why', sh).value); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
+    });
+  });
+}
+
 // ---------- Start ----------
 (async function start() {
   await load();
@@ -948,6 +1073,7 @@ function openHousehold() {
     onRemoteChange: async () => { await load(); render(); },
   });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
+  if (sync.syncState().loggedIn) community.loadProfile().then(() => community.refreshMine()).catch(() => {});
   // Ta bort automatiskt hämtade bilder från tidigare version (de kunde bli fel)
   if (state.recipes.some((r) => r.imageCredit?.text?.startsWith('Wikipedia'))) {
     state.recipes.forEach((r) => { if (r.imageCredit?.text?.startsWith('Wikipedia')) { r.image = ''; r.imageCredit = null; } });
