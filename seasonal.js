@@ -1,5 +1,5 @@
 // Säsongseffekter i rubriken: snö i december, tomte på advent och jul, raketer på nyår m.m.
-// Av/på i Inställningar (localStorage 'matsedel.season' = 'off'). Testa med ?season=snow|xmas|newyear|hearts|easter|midsummer
+// Av/på i Inställningar (localStorage 'matsedel.season' = 'off'). Testa med ?season=snow|xmas|newyear|hearts|birthday|easter|midsummer
 const pad = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const same = (a, b) => a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
@@ -20,6 +20,7 @@ export function seasonFor(date = new Date()) {
   if ([0, 7, 14, 21].some((n) => same(addDays(advent4, -n), d))) return 'xmas'; // första advent kan infalla i november
   if (m === 12) return day >= 24 && day <= 26 ? 'xmas' : 'snow';
   if (m === 2 && day === 14) return 'hearts';
+  if (m === 2 && day === 16) return 'birthday';
   const e = easter(y);
   if (d >= addDays(e, -2) && d <= addDays(e, 1)) return 'easter';
   if (m === 6 && day >= 19 && day <= 26) { // midsommarafton (fre 19–25 juni) och midsommardagen
@@ -59,6 +60,9 @@ export function applySeason() {
       for (let k = 0; k < 10; k++) html += `<i style="--a:${k * 36}deg"></i>`;
       html += '</span>';
     }
+  } else if (s === 'birthday') {
+    const colors = ['#f5c451', '#ef6a5a', '#64a5f5', '#5cbf8c', '#f08cbc', '#b496e6'];
+    for (let i = 0; i < 18; i++) html += `<i class="confetti" style="left:${rnd(0, 100).toFixed(1)}%;background:${colors[i % colors.length]};animation-duration:${rnd(4, 8).toFixed(1)}s;animation-delay:-${rnd(0, 8).toFixed(1)}s;--drift:${rnd(-18, 18).toFixed(0)}px;--r:${rnd(180, 720).toFixed(0)}deg"></i>`;
   } else if (s === 'hearts') {
     for (let i = 0; i < 8; i++) html += `<i class="float" style="left:${rnd(0, 100).toFixed(0)}%;animation-duration:${rnd(5, 8).toFixed(1)}s;animation-delay:-${rnd(0, 8).toFixed(1)}s">♥</i>`;
   } else if (s === 'midsummer' || s === 'easter') {

@@ -328,9 +328,12 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .season .petal { position: absolute; top: -12px; font-style: normal; font-size: 11px; color: #f2c94c; opacity: .8; animation: flake linear infinite; }
 .s-easter .season .petal { color: #f5d76e; font-size: 16px; }
 /* Liten symbol efter rubriken på högtidsdagar */
-.s-xmas .topbar h1::after, .s-easter .topbar h1::after, .s-midsummer .topbar h1::after, .s-hearts .topbar h1::after {
+.s-xmas .topbar h1::after, .s-birthday .topbar h1::after, .s-easter .topbar h1::after, .s-midsummer .topbar h1::after, .s-hearts .topbar h1::after {
   display: inline-block; margin-left: 8px; font-size: .8em; animation: bob 2.4s ease-in-out infinite; }
 .s-xmas .topbar h1::after { content: "🎅"; }
+.s-birthday .topbar h1::after { content: "🎂"; }
+.season .confetti { position: absolute; top: -8px; width: 5px; height: 8px; border-radius: 1px; opacity: .9; animation: confetti linear infinite; }
+@keyframes confetti { to { transform: translate(var(--drift), 90px) rotate(var(--r)); opacity: 0; } }
 .s-easter .topbar h1::after { content: "🐣"; }
 .s-midsummer .topbar h1::after { content: "🌼"; }
 .s-hearts .topbar h1::after { content: "❤️"; }
