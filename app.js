@@ -9,6 +9,7 @@ import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
+import { tidyInstructions, tidyIngredientName } from './tidy.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -359,7 +360,7 @@ function ingRowHtml(i = { amount: null, unit: '', name: '' }) {
 
 function openEditor(recipe, isImport = false) {
   const r = recipe || { id: null, name: '', servings: 4, ingredients: [], instructions: '', sourceUrl: '', image: '' };
-  const rows = r.ingredients.length ? r.ingredients : [undefined, undefined, undefined];
+  const rows = r.ingredients.length ? r.ingredients : [undefined, undefined, undefined, undefined, undefined];
   const base = { type: r.base?.type || '', kind: r.base?.kind || '' };
   let kind = r.kind || (r.id ? 'mat' : isImport ? guessKind(r) : state.kind);
   openSheet(`
@@ -381,6 +382,7 @@ function openEditor(recipe, isImport = false) {
     <div class="field" style="font-size:14px;font-weight:600;color:var(--muted);margin-top:12px">Protein (färg)</div>
     <div class="chips" id="protChips"></div>
     <div style="height:12px"></div>
+    <div class="row" style="justify-content:flex-end;margin-bottom:-4px"><button type="button" class="chip small" id="tidy">✨ Förfina text</button><button type="button" class="chip small" id="untidy" hidden>Ångra</button></div>
     <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
     <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Bild</div>
     <div class="img-row"><div class="thumb" id="imgPrev"></div>
@@ -463,6 +465,21 @@ function openEditor(recipe, isImport = false) {
     };
     $('#cancel', sheet).onclick = closeSheet;
     $('#saveTop', sheet).onclick = () => $('#save', sheet).click();
+    // Förfina: snyggar till ingredienser och instruktioner i formuläret, kan ångras
+    let before = null;
+    $('#tidy', sheet).onclick = () => {
+      const names = [...ings.querySelectorAll('[data-f=name]')];
+      before = { text: $('#instructions', sheet).value, names: names.map((i) => i.value) };
+      names.forEach((i) => (i.value = tidyIngredientName(i.value)));
+      $('#instructions', sheet).value = tidyInstructions($('#instructions', sheet).value);
+      $('#untidy', sheet).hidden = false;
+    };
+    $('#untidy', sheet).onclick = () => {
+      if (!before) return;
+      $('#instructions', sheet).value = before.text;
+      [...ings.querySelectorAll('[data-f=name]')].forEach((i, k) => { if (k < before.names.length) i.value = before.names[k]; });
+      $('#untidy', sheet).hidden = true; before = null;
+    };
     $('#save', sheet).onclick = async () => {
       const name = $('#name', sheet).value.trim();
       if (!name) { const e = $('#err', sheet); e.textContent = 'Receptet behöver ett namn.'; e.hidden = false; toast('Receptet behöver ett namn'); $('#name', sheet).focus(); return; }
@@ -472,7 +489,7 @@ function openEditor(recipe, isImport = false) {
         return {
           amount: parsed ? parsed.amount : null,
           unit: row.querySelector('[data-f=unit]').value.trim(),
-          name: row.querySelector('[data-f=name]').value.trim(),
+          name: tidyIngredientName(row.querySelector('[data-f=name]').value),
         };
       }).filter((i) => i.name);
       const data = {
