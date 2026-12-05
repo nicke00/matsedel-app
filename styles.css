@@ -93,8 +93,10 @@ main { padding: 4px 16px calc(var(--tabbar) + var(--safe-b) + 90px); max-width: 
 }
 .tabbar svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabbar button.active { color: var(--green); }
+.tabbar svg { width: 60px; height: 32px; padding: 3px 17px; border-radius: 16px; transition: background-color .2s, color .2s; }
+.tabbar button.active svg { background: var(--green-soft); }
 .badge {
-  position: absolute; top: 6px; left: calc(50% + 6px);
+  position: absolute; top: 4px; left: calc(50% + 8px);
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--orange); color: var(--on-orange); font-size: 11px; line-height: 18px; text-align: center;
 }
@@ -249,3 +251,20 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin-bottom: 4px; }
 .theme-seg button { height: 40px; font-size: 14px; }
 .theme-seg button.on { background: var(--green); color: var(--on-green); }
+
+/* Mjuk intoning vid flikbyte */
+#view.tab-in { animation: tabIn .15s ease-out; }
+@keyframes tabIn { from { opacity: 0; transform: translateY(4px); } }
+
+/* Tryckkänsla: krymper lite vid tryck */
+.btn, .chip, .icon-btn, .fab, .day-chip, .picker-item, .seg button, .add-meal, .stepper, .leg, .recipe-item, .tabbar button {
+  transition: transform .12s ease, background-color .2s, color .2s;
+}
+.btn:active, .chip:active, .icon-btn:active, .fab:active, .day-chip:active, .picker-item:active,
+.seg button:active, .add-meal:active, .stepper:active, .leg:active, .tabbar button:active { transform: scale(.95); }
+.recipe-item:active { transform: scale(.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  #view.tab-in, .sheet { animation: none; }
+  * { transition: none !important; }
+}

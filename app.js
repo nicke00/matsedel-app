@@ -119,6 +119,8 @@ function setTab(tab) {
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   render();
   window.scrollTo(0, 0);
+  const v = $('#view'); // kort intoning vid flikbyte
+  v.classList.remove('tab-in'); void v.offsetWidth; v.classList.add('tab-in');
 }
 document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
