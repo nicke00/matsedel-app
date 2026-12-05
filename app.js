@@ -2,6 +2,8 @@ import { storage } from './storage.js';
 import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
 import { importFromUrl, parseRecipeFromHtml } from './importer.js';
 import { estimateKcal } from './nutrition.js';
+import { localAdapter } from './storage.js';
+import * as sync from './sync.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -123,7 +125,7 @@ function render() {
 // Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
 function nutriShort(r) {
   const e = estimateKcal(r);
-  return e ? ` · ≈${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
+  return e ? ` · ${e.missing.length ? 'minst ' : '≈'}${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
 }
 
 function plannedDays(recipeId) {
@@ -234,7 +236,7 @@ function openRecipe(id) {
   openSheet(`
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
-    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.</p>` : ''; })()}
+    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Ofullständig: saknar värden för ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
@@ -583,8 +585,10 @@ async function shareList() {
 function openSettings() {
   openSheet(`
     <h2>Inställningar</h2>
+    ${sync.syncConfigured ? `<div class="section-title"><span>Hushåll och synk</span></div>
+    <button class="btn block" id="hh">${esc(syncLabel())}</button>` : ''}
     <div class="section-title"><span>Säkerhetskopia</span></div>
-    <p class="hint">Allt sparas bara i den här telefonen. Spara en kopia ibland, eller för att flytta till en annan enhet.</p>
+    <p class="hint">Allt sparas i telefonen${sync.syncState().household ? ' och synkas med hushållet' : ''}. En kopia kan användas för att flytta data, t.ex. in i ett hushåll.</p>
     <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
     <div class="section-title"><span>Avancerat</span></div>
     <label class="field">Egen proxy för receptimport (valfritt)
@@ -593,6 +597,8 @@ function openSettings() {
     <p class="hint">Lämna tomt för att använda gratis publika proxyer.</p>
     <div class="actions"><button class="btn primary" id="saveSet">Spara</button></div>
   `, (sheet) => {
+    const hh = $('#hh', sheet);
+    if (hh) hh.onclick = openHousehold;
     $('#exp', sheet).onclick = async () => {
       const dump = await storage.exportAll();
       const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
@@ -617,9 +623,110 @@ function openSettings() {
   });
 }
 
+// ---------- Hushåll och synk ----------
+function syncLabel() {
+  const st = sync.syncState();
+  if (!st.loggedIn) return 'Dela med hushållet: logga in';
+  if (!st.household) return 'Skapa eller gå med i hushåll';
+  return `${st.household.name}: synkas` + (st.pending ? ` (${st.pending} väntar)` : '');
+}
+
+function openHousehold() {
+  const st = sync.syncState();
+  const fail = (sheet, e) => { const el = $('#err', sheet); el.textContent = e.message || String(e); el.hidden = false; };
+  const busy = (btn, on, text) => { btn.disabled = on; if (text) btn.textContent = text; };
+
+  if (!st.loggedIn) {
+    return openSheet(`
+      <h2>Dela med hushållet</h2>
+      <p class="hint">Logga in med e-post så synkas recept, veckomatsedel och inköpslista mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
+      <label class="field">E-post<input id="email" type="email" inputmode="email" autocomplete="email" value="${esc(st.email)}"></label>
+      <button class="btn primary block" id="send">Skicka kod</button>
+      <div id="codeBox" hidden>
+        <label class="field" style="margin-top:12px">Koden från mejlet<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+        <button class="btn primary block" id="verify">Logga in</button>
+      </div>
+      <div class="error" id="err" hidden></div>
+    `, (sheet) => {
+      $('#send', sheet).onclick = async (e) => {
+        const email = $('#email', sheet).value.trim();
+        if (!email) return $('#email', sheet).focus();
+        busy(e.target, true, 'Skickar…'); $('#err', sheet).hidden = true;
+        try { await sync.sendCode(email); $('#codeBox', sheet).hidden = false; $('#code', sheet).focus(); busy(e.target, false, 'Skicka ny kod'); }
+        catch (err) { fail(sheet, err); busy(e.target, false, 'Skicka kod'); }
+      };
+      $('#verify', sheet).onclick = async (e) => {
+        busy(e.target, true, 'Loggar in…');
+        try { await sync.verifyCode($('#email', sheet).value.trim(), $('#code', sheet).value.trim()); openHousehold(); }
+        catch (err) { fail(sheet, err); busy(e.target, false, 'Logga in'); }
+      };
+    });
+  }
+
+  if (!st.household) {
+    return openSheet(`
+      <h2>Hushåll</h2>
+      <p class="hint">Inloggad som ${esc(st.email)}</p>
+      <div class="section-title"><span>Gå med i ett hushåll</span></div>
+      <label class="field">Inbjudningskod<input id="code" autocapitalize="characters" maxlength="6" placeholder="T.ex. 3F9A2C"></label>
+      <button class="btn primary block" id="join">Gå med</button>
+      <p class="hint">Telefonens recept och planering ersätts av hushållets. Spara en säkerhetskopia först om du vill ta med något.</p>
+      <div class="section-title"><span>eller</span></div>
+      <button class="btn block" id="create">Skapa nytt hushåll med min data</button>
+      <div class="error" id="err" hidden></div>
+      <div class="actions"><button class="btn" id="out">Logga ut</button></div>
+    `, (sheet) => {
+      $('#join', sheet).onclick = async (e) => {
+        busy(e.target, true, 'Går med…');
+        try { await sync.joinHousehold($('#code', sheet).value); await load(); render(); openHousehold(); toast('Du är med i hushållet'); }
+        catch (err) { fail(sheet, err); busy(e.target, false, 'Gå med'); }
+      };
+      $('#create', sheet).onclick = async (e) => {
+        busy(e.target, true, 'Skapar…');
+        try {
+          await sync.createHousehold('Vårt hushåll', { recipes: state.recipes, plan: state.plan, shop: state.shop });
+          openHousehold();
+        } catch (err) { fail(sheet, err); busy(e.target, false, 'Skapa nytt hushåll med min data'); }
+      };
+      $('#out', sheet).onclick = async () => { await sync.logout(); closeSheet(); };
+    });
+  }
+
+  const last = st.lastSync ? new Date(st.lastSync).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }) : 'aldrig';
+  openSheet(`
+    <h2>${esc(st.household.name)}</h2>
+    <p class="hint">Inloggad som ${esc(st.email)} · senast synkad ${last}${st.pending ? ` · ${st.pending} ändringar väntar på nät` : ''}</p>
+    <div class="section-title"><span>Bjud in</span></div>
+    <div class="card" style="text-align:center"><div class="hint" style="margin:0">Inbjudningskod</div><div style="font-size:32px;font-weight:800;letter-spacing:.15em">${esc(st.household.invite_code)}</div></div>
+    <p class="hint">Den som ska gå med öppnar appen, loggar in under Inställningar och skriver in koden.</p>
+    <div class="actions"><button class="btn" id="share">Dela koden</button><button class="btn primary" id="now">Synka nu</button></div>
+    <div class="error" id="err" hidden></div>
+    <div class="actions"><button class="btn danger" id="out">Logga ut</button></div>
+  `, (sheet) => {
+    $('#share', sheet).onclick = async () => {
+      const text = `Gå med i vårt hushåll i Matsedel-appen: ${location.origin + location.pathname}\nKod: ${st.household.invite_code}`;
+      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(text); toast('Kopierat'); } catch { toast('Koden är ' + st.household.invite_code); }
+    };
+    $('#now', sheet).onclick = async (e) => {
+      busy(e.target, true, 'Synkar…');
+      try { await sync.syncNow(); openHousehold(); toast('Synkat'); }
+      catch (err) { fail(sheet, err); busy(e.target, false, 'Synka nu'); }
+    };
+    $('#out', sheet).onclick = async () => {
+      if (!(await confirmSheet('Logga ut? Datan finns kvar i telefonen men synkas inte längre.', 'Logga ut'))) return openHousehold();
+      await sync.logout(); toast('Utloggad');
+    };
+  });
+}
+
 // ---------- Start ----------
 (async function start() {
   await load();
+  sync.initSync({
+    localStore: localAdapter,
+    onRemoteChange: async () => { await load(); render(); },
+  });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
   setTab(state.tab);
   // Delning till appen (Android share target): ?url=... eller ?text=... med en länk

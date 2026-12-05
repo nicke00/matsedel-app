@@ -9,3 +9,12 @@ Enkel mobilapp för recept, veckomatsedel och inköpslista. Ren HTML/CSS/JS utan
 
 Kör lokalt: `python3 -m http.server` i mappen och öppna http://localhost:8000.
 Publicering: GitHub Pages (gratis) direkt från main-grenen.
+
+## Synk mellan enheter (Supabase, gratisnivå)
+
+Telefonen är alltid primär lagring; `sync.js` skickar ändringar till hushållets databas och hämtar andras (senaste ändring vinner, synk var 20:e sekund när appen är öppen).
+
+1. Skapa ett gratis projekt på supabase.com.
+2. SQL Editor → klistra in `supabase/schema.sql` → Run.
+3. Authentication → Emails → mallen "Magic Link": lägg till `Din kod: {{ .Token }}` (appen loggar in med kod, eftersom länkar öppnas i webbläsaren och inte i den installerade appen).
+4. Lägg Project URL och den publika nyckeln (anon/publishable) i `config.js`. Aldrig service_role-nyckeln.

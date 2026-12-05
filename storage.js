@@ -1,10 +1,10 @@
-// Lagringslager. Allt annat i appen pratar bara med detta objekt,
-// så att localStorage senare kan bytas mot en databas (t.ex. Supabase/Firebase gratisnivå)
-// genom att skriva en ny adapter med samma async-metoder.
+// Lagringslager. Telefonen (localStorage) är alltid primär lagring.
+// Varje sparning meddelas synk-modulen, som skickar ändringen till hushållets databas.
+import { noteLocalChange } from './sync.js';
 
 const PREFIX = 'matsedel.v1.';
 
-const localAdapter = {
+export const localAdapter = {
   async get(key, fallback) {
     try {
       const raw = localStorage.getItem(PREFIX + key);
@@ -28,7 +28,10 @@ let adapter = localAdapter;
 export const storage = {
   use(newAdapter) { adapter = newAdapter; },
   get: (key, fallback) => adapter.get(key, fallback),
-  set: (key, value) => adapter.set(key, value),
+  async set(key, value) {
+    await adapter.set(key, value);
+    noteLocalChange(key, value);
+  },
 
   // Hela datamängden, för backup/export och framtida synk
   async exportAll() {
@@ -38,7 +41,7 @@ export const storage = {
   },
   async importAll(dump) {
     if (!dump || dump.app !== 'matsedel' || !dump.data) throw new Error('Okänt filformat');
-    for (const [k, v] of Object.entries(dump.data)) await adapter.set(k, v);
+    for (const [k, v] of Object.entries(dump.data)) await this.set(k, v);
   },
 };
 

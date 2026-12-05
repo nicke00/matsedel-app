@@ -2,6 +2,23 @@
 // svenska livsmedel (i linje med Livsmedelsverkets livsmedelsdatabas). Det är en uppskattning.
 // [nyckelord (regex), kcal/100 g, protein g/100 g, gram per ml (densitet), gram per styck]
 const FOODS = [
+  // såser, smaksättare och konserver (före de bredare orden nedan)
+  [/chutney/, 230, 0.6, 1.2, 0], [/sambal|chilisås|sriracha/, 60, 1.5, 1.05, 0], [/soja|soya|teriyaki|ostronsås|fisksås/, 60, 6, 1.1, 0],
+  [/ketchup/, 110, 1.2, 1.15, 0], [/majonnäs|majonäs|aioli/, 700, 1, 0.95, 0], [/bearnaise/, 500, 1, 1.0, 0],
+  [/pesto/, 450, 5, 1.0, 0], [/curry ?pasta|currypasta|red curry|green curry/, 150, 3, 1.0, 0],
+  [/tacosås|salsa/, 40, 1.5, 1.05, 230], [/tomatsås|pastasås/, 60, 1.5, 1.05, 500], [/barbecuesås|bbq/, 170, 1, 1.15, 0],
+  [/kvarg/, 65, 11, 1.05, 0], [/keso|cottage/, 90, 12, 1.0, 250], [/turkisk yoghurt|grekisk yoghurt/, 120, 6, 1.05, 0],
+  [/havredryck|sojadryck|mandeldryck/, 45, 1, 1.03, 0], [/glass/, 200, 3.5, 0.6, 0], [/choklad/, 540, 7, 0.6, 0],
+  [/jordnötssmör/, 600, 25, 1.0, 0], [/jordnöt/, 590, 26, 0.6, 0], [/sesamfrö|solrosfrö|pumpafrö|frön/, 580, 22, 0.6, 0],
+  [/quinoa|bulgur|couscous/, 360, 13, 0.75, 0], [/mango/, 60, 0.8, 0.6, 200], [/ananas/, 50, 0.5, 0.6, 0], [/russin/, 300, 3, 0.6, 0],
+  [/räkor|scampi/, 90, 19, 0.6, 0], [/ugnsbakad|grillad kyckling|kycklingklubb|kycklinglår/, 190, 20, 0, 120],
+  [/chorizo|salami/, 400, 22, 0, 0], [/falukorv/, 230, 10, 0, 800], [/prinskorv|grillkorv|wienerkorv/, 230, 11, 0, 50],
+  [/lövbiff|entrecote|ryggbiff/, 150, 22, 0, 0], [/lamm/, 230, 18, 0, 0], [/vilt|älg|hjort/, 120, 22, 0, 0],
+  [/sill/, 200, 12, 0, 0], [/makrill/, 250, 18, 0, 0], [/kräftor|krabba|musslor/, 80, 15, 0, 0],
+  [/purjo/, 30, 1.5, 0.3, 200], [/selleri/, 20, 1, 0.5, 50], [/kål|grönkål|vitkål|rödkål|brysselkål/, 30, 2, 0.3, 800],
+  [/rödbet/, 40, 1.5, 0.6, 100], [/aubergine/, 22, 1, 0, 300], [/bönor|kikärt|linser/, 110, 7, 0.75, 400],
+  [/sötmandel|hasselnöt|valnöt|pecan/, 650, 15, 0.55, 0], [/kokos/, 650, 7, 0.4, 0],
+  [/potatismos/, 100, 2, 1.0, 0], [/pommes/, 250, 3, 0, 0], [/gnocchi/, 150, 4, 0, 0],
   [/buljong|fond|vatten|vin\b|salt|peppar|krydd|pulver|senap|ättika|vinäger|soja/, 0, 0, 1.0, 0],
   [/vitlök/, 140, 6, 0.6, 5], [/sötpotatis/, 85, 1.6, 0, 250],
   [/vispgrädde/, 300, 2, 1.0, 0], [/matlagningsgrädde|matgrädde/, 150, 3, 1.0, 0], [/kaffegrädde/, 120, 3, 1.0, 0],
@@ -26,6 +43,7 @@ const FOODS = [
   [/broccoli|blomkål/, 30, 3, 0.3, 400], [/spenat|sallad|ruccola/, 20, 2.5, 0.1, 0], [/champinjon|svamp/, 25, 3, 0.4, 0],
   [/majs/, 90, 3, 0.7, 300], [/ärtor/, 75, 5.5, 0.65, 0], [/avokado/, 200, 2, 0, 150], [/citron|lime/, 30, 1, 1.0, 100],
   [/äpple/, 50, 0.3, 0, 150], [/banan/, 90, 1.1, 0, 120], [/nötter|mandel|cashew/, 600, 20, 0.55, 0],
+  [/bröst|filé/, 120, 22, 0, 130], // generell reserv
 ];
 
 const VOL_ML = { ml: 1, cl: 10, dl: 100, l: 1000, krm: 1, tsk: 5, msk: 15 };
@@ -49,23 +67,23 @@ function grams(ing, food) {
   return 0;
 }
 
-// Returnerar { perPortion, total, proteinPerPortion, proteinTotal, coverage } eller null om för lite kunde räknas.
+// Returnerar { perPortion, total, proteinPerPortion, proteinTotal, missing } eller null.
+// missing = ingredienser med mängd som inte kändes igen (då är summan ofullständig).
 export function estimateKcal(recipe) {
-  let total = 0, protein = 0, known = 0, counted = 0;
+  let total = 0, protein = 0, counted = 0;
+  const missing = [];
   for (const ing of recipe.ingredients || []) {
     const food = lookup(ing.name || '');
-    if (!food) continue;
-    known++;
+    if (!food) { if (ing.amount != null && ing.name) missing.push(ing.name); continue; }
     if (food[1] === 0) continue;
     const g = grams(ing, food);
     if (g > 0) { total += (g * food[1]) / 100; protein += (g * food[2]) / 100; counted++; }
   }
-  const n = (recipe.ingredients || []).length;
-  if (!n || !counted || known / n < 0.5) return null;
+  if (!counted) return null;
   const sv = recipe.servings || 1;
   return {
     total: Math.round(total), perPortion: Math.round(total / sv / 10) * 10,
     proteinTotal: Math.round(protein), proteinPerPortion: Math.round(protein / sv),
-    coverage: known / n,
+    missing,
   };
 }
