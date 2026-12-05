@@ -159,7 +159,7 @@ const ENTRIES = [];
 for (const [keys, v] of Object.entries(TABLE)) for (const k of keys.split('|')) ENTRIES.push([k, v]);
 
 const norm = (s) => s.toLowerCase().replace(/['´`]e/g, 'e').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i')
-  .replace(/\(.*?\)/g, ' ').replace(/\b(färska?|frysta?|finhackade?|hackade?|skivade?|tärnade?|rivna?|riven|ekologiska?)\s/g, ' ').replace(/[^a-zåäö0-9% -]/g, ' ').replace(/\s+/g, ' ').trim();
+  .replace(/\(.*?\)/g, ' ').replace(/\b(färska?|frysta?|finhackade?|hackade?|skivade?|tärnade?|rivna?|riven|rensade?|skalade?|ekologiska?)\s/g, ' ').replace(/[^a-zåäö0-9% -]/g, ' ').replace(/\s+/g, ' ').trim();
 for (const e of ENTRIES) e[0] = norm(e[0]);
 ENTRIES.sort((a, b) => b[0].length - a[0].length); // längsta nyckelord först
 
@@ -291,12 +291,15 @@ export const PROTEINS = {
   fisk: { label: 'Fisk & skaldjur', color: 'var(--p-fish)' },
   vego: { label: 'Vegetariskt', color: 'var(--p-veg)' },
 };
+// Matchas mot normaliserad text (gemener, é → e), så skriv utan accenter: "oxfile", inte "oxfilé".
+// \b fungerar inte med åäö i JS, därför (?<![a-zåäö]) och (?![a-zåäö]) som ordgräns.
+// Ordningen spelar roll: färs före allt (hjortfärs = färs), kyckling före fläsk (kycklingkorv), fläsk före nöt (fläskgrytbitar).
 const PROTEIN_RE = [
-  ['färs', /färs|köttbullar|hamburgare|burgare/],
-  ['kyckling', /kyckling|kalkon|anka|ankbröst|lårfilé|innerfilé|klubbor/],
-  ['fisk', /lax|torsk|sej|kolja|fisk|gös|abborre|tilapia|pangasius|hoki|kummel|spätta|sjötunga|piggvar|hälleflundra|regnbåge|röding|makrill|sill|strömming|tonfisk|räk|scampi|kräft|krabba|hummer|mussl|bläckfisk|calamares|kaviar|stenbitsrom|löjrom/],
-  ['fläsk', /fläsk|kotlett|karré|bacon|skinka|kassler|korv|chorizo|salami|pepperoni|prosciutto|pulled pork/],
-  ['nöt', /nöt|biff|högrev|grytbitar|oxkött|rostbiff|entrecote|oxfilé|flankstek|innanlår|kalv|lamm|vilt|älg|hjort|rådjur|renskav/],
+  ['färs', /färs|köttbull|hamburgare|burgare|pannbiff|järpar|frikadell|kåldolm|kebabkött|biffar(?![a-zåäö])/],
+  ['kyckling', /kyckling|kalkon|(?<![a-zåäö])anka(?![a-zåäö])|ankbröst|anklår|(?<![a-zåäö])ank(?![a-zåäö])|(?<![a-zåäö])gås|lårfile|innerfile|klubbor|vingar|(?<![a-zåäö])höna(?![a-zåäö])|unghöns|pärlhöns|vaktel|broiler/],
+  ['fisk', /lax|torsk|sej(?![a-zåäö])|(?<![a-zåäö])sej|kolja|fisk|gös|abborre|tilapia|pangasius|hoki|kummel|spätta|sjötunga|piggvar|hälleflundra|regnbåge|röding|makrill|(?<![a-zåäö])sill|strömming|tonfisk|räk|scampi|kräft|krabb|hummer|langust|mussl|ostron|pilgrim|bläckfisk|calamar|kaviar|stenbitsrom|löjrom|(?<![a-zåäö])rom(?![a-zåäö])|sardell|ansjovis|sardin|marulk|(?<![a-zåäö])sik(?![a-zåäö])|gädda|(?<![a-zåäö])ål(?![a-zåäö])|surimi|dorad|havskatt|bacalao|klippfisk|lutfisk/],
+  ['fläsk', /fläsk|(?<![a-zåäö])gris|kotlett|karre|bacon|skinka|kassler|korv|isterband|kabanoss|chorizo|salami|pepperoni|prosciutto|pancetta|guanciale|lardo|salsiccia|nduja|coppa|pulled pork|revben|spjäll|pork/],
+  ['nöt', /nöt|biff|högrev|grytbitar|(?<![a-zåäö])oxe?|oxfile|oxbringa|oxsvans|oxkind|rostbiff|entrecote|flankstek|flank steak|innanlår|ytterlår|fransyska|tjälknöl|bringa|rulle|picanha|ribeye|rib eye|t-bone|sirloin|brisket|bresaola|carpaccio|(?<![a-zåäö])steak|beef|kalv|lamm|(?<![a-zåäö])får(?![a-zåäö])|fårkött|fårstek|vilt|(?<![a-zåäö])älg|hjort|rådjur|renskav|renstek|renfile|(?<![a-zåäö])ren(?![a-zåäö])|vildsvin|(?<![a-zåäö])hare(?![a-zåäö])|struts|bison/],
 ];
 // Huvudproteinet = den köttsort/fisk som väger mest i receptet, annars vegetariskt
 export function proteinType(recipe) {
