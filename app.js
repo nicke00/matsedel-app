@@ -227,7 +227,7 @@ function renderRecipes(view) {
     ${state.kind === 'bak' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${state.protein === k ? 'on' : ''}" data-prot="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
     ${list.length ? list.map((r) => {
       const days = plannedDays(r.id);
-      return `<div class="card recipe-item" data-id="${r.id}" style="border-left:5px solid ${tagOf(r).color}">
+      return `<div class="card recipe-item" data-id="${r.id}" style="--tag:${tagOf(r).color};border-left:5px solid var(--tag)">
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
@@ -1178,7 +1178,7 @@ function renderCommunity(view, fetch = true) {
     ${comm.kind !== 'mat' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
     ${comm.error ? `<p class="error">${esc(comm.error)}</p>` : ''}
     ${community.ratingsMissing() ? '<p class="error">Betyg är inte aktiverat i databasen än. Kör filen supabase/betyg.sql i Supabase (SQL Editor).</p>' : ''}
-    ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="border-left:5px solid ${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color}">
+    ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="--tag:${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color};border-left:5px solid var(--tag)">
       <div class="thumb">${x.data.imported ? '🔗' : iconFor(x.data)}</div>
       <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}${starsText(x)}</p>${x.isMine || community.ratingsMissing() ? '' : `<button class="chip small" data-crate="${i}" style="margin-top:4px">★ Betygsätt</button>`}</div>
     </div>`).join('')}

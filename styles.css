@@ -268,3 +268,12 @@ label.field textarea { min-height: 120px; resize: vertical; }
   #view.tab-in, .sheet { animation: none; }
   * { transition: none !important; }
 }
+
+/* Luftigare receptlista (val 3) och symbolruta i proteinfärgen */
+.card { margin-bottom: 14px; padding: 16px; }
+.recipe-item { gap: 14px; }
+.recipe-item h3 { font-size: 18px; letter-spacing: -.01em; }
+.recipe-item p { margin-top: 4px; line-height: 1.35; }
+.topbar h1 { font-size: 30px; }
+.legend { margin-bottom: 16px; }
+.recipe-item .thumb { background-color: color-mix(in srgb, var(--tag, var(--green)) 20%, var(--card)); }
