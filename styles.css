@@ -184,3 +184,8 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .hero { height: 180px; margin: -2px -16px 12px; background: var(--green-soft) center/cover; border-radius: 14px 14px 0 0; }
 .img-row { display: flex; gap: 12px; align-items: center; }
 .img-row .thumb { width: 64px; height: 64px; border-radius: 12px; background: var(--green-soft) center/cover; flex: none; display: grid; place-items: center; font-size: 28px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; vertical-align: middle; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 12px; }
+.leg { border: 0; background: none; padding: 4px 2px; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; border-radius: 8px; }
+.leg i { width: 10px; height: 10px; border-radius: 50%; }
+.leg.on { color: var(--text); font-weight: 700; text-decoration: underline; }

@@ -1,7 +1,7 @@
 import { storage } from './storage.js';
 import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
 import { importFromUrl, parseRecipeFromHtml } from './importer.js';
-import { estimateKcal, shopInfo } from './nutrition.js';
+import { estimateKcal, shopInfo, proteinType, PROTEINS } from './nutrition.js';
 import { localAdapter } from './storage.js';
 import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
@@ -16,7 +16,8 @@ const state = {
   plan: { weeks: {} }, // weeks['2026-W49'] = 7 dagar, per dag: [{ id, recipeId, servings }]
   weekOffset: 0,
   cat: 'alla',
-  shopSpan: 1,         // antal veckor som visas tillsammans på Inköp         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
+  shopSpan: 1,
+  protein: '',         // receptfilter på proteintyp ('' = alla)         // antal veckor som visas tillsammans på Inköp         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
   shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
   settings: { proxy: '' },
 };
@@ -171,6 +172,7 @@ function renderRecipes(view) {
   const isImported = (r) => !!r.sourceUrl;
   const list = state.recipes
     .filter((r) => state.cat === 'alla' || (state.cat === 'hamtade') === isImported(r))
+    .filter((r) => !state.protein || proteinType(r) === state.protein)
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)))
     .sort((a, b) => a.name.localeCompare(b.name, 'sv'));
 
@@ -178,9 +180,10 @@ function renderRecipes(view) {
     <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
     <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade recept']]
       .map(([k, l]) => `<button class="chip small ${state.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
+    <div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${state.protein === k ? 'on' : ''}" data-prot="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>
     ${list.length ? list.map((r) => {
       const days = plannedDays(r.id);
-      return `<div class="card recipe-item" data-id="${r.id}">
+      return `<div class="card recipe-item" data-id="${r.id}" style="border-left:5px solid ${PROTEINS[proteinType(r)].color}">
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
@@ -192,6 +195,7 @@ function renderRecipes(view) {
     }).join('') : `<div class="empty"><div class="big">📖</div><p>${q ? 'Inga recept matchar sökningen.' : 'Inga recept än. Lägg till ditt första!'}</p></div>`}
   `;
   view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { state.cat = b.dataset.cat; renderRecipes(view); }));
+  view.querySelectorAll('[data-prot]').forEach((b) => (b.onclick = () => { state.protein = state.protein === b.dataset.prot ? '' : b.dataset.prot; renderRecipes(view); }));
   const search = $('.search', view);
   search.oninput = () => {
     state.query = search.value;
@@ -275,6 +279,7 @@ function openRecipe(id) {
   openSheet(`
     ${r.image ? `<div class="hero" style="background-image:url('${esc(r.image)}')"></div>` : ''}
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
+    <p class="hint" style="margin:-6px 0 8px"><i class="dot" style="background:${PROTEINS[proteinType(r)].color}"></i> ${PROTEINS[proteinType(r)].label}</p>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
     ${r.base ? `<p class="hint" style="margin-top:-6px">Serveras med <b>${esc(baseName(r))}</b> (${BASES[r.base.type].g} g per portion)</p>` : ''}
     ${(() => { const e = estimateKcal(withBase(r)); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Saknar värden för (räknas inte med): ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
@@ -346,6 +351,8 @@ function openEditor(recipe, isImport = false) {
     <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Serveras med (valfritt)</div>
     <div class="chips" id="baseType"></div>
     <div class="chips" id="baseKind" style="margin-top:6px"></div>
+    <div class="field" style="font-size:14px;font-weight:600;color:var(--muted);margin-top:12px">Protein (färg)</div>
+    <div class="chips" id="protChips"></div>
     <div style="height:12px"></div>
     <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
     <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Bild</div>
@@ -370,6 +377,17 @@ function openEditor(recipe, isImport = false) {
       sheet.querySelectorAll('[data-bk]').forEach((b) => (b.onclick = () => { base.kind = b.dataset.bk; drawBase(); }));
     };
     drawBase();
+    // Proteintyp: automatiskt utifrån ingredienserna, eller valt
+    let prot = r.protein || '';
+    const currentIngs = () => [...ings.querySelectorAll('.ing-row')].map((row) => ({ amount: parseFloat(row.querySelector('[data-f=amount]').value.replace(',', '.')) || null, unit: row.querySelector('[data-f=unit]').value, name: row.querySelector('[data-f=name]').value }));
+    const drawProt = () => {
+      const auto = PROTEINS[proteinType({ ingredients: currentIngs() })].label;
+      $('#protChips', sheet).innerHTML = `<button type="button" class="chip small ${!prot ? 'on' : ''}" data-p="">Auto (${auto})</button>` +
+        Object.entries(PROTEINS).map(([k, p]) => `<button type="button" class="chip small ${prot === k ? 'on' : ''}" data-p="${k}"><i class="dot" style="background:${p.color}"></i> ${p.label}</button>`).join('');
+      sheet.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { prot = b.dataset.p; drawProt(); }));
+    };
+    drawProt();
+    ings.addEventListener('change', drawProt);
     // Bild: förhandsvisning, sök, egen bild, ta bort
     const img = { image: r.image || '', imageCredit: r.imageCredit || null, imageTried: !!r.imageTried };
     const drawImg = () => {
@@ -429,6 +447,7 @@ function openEditor(recipe, isImport = false) {
         ingredients,
         instructions: $('#instructions', sheet).value.trim(),
         base: base.type ? { ...base } : null,
+        protein: prot,
         sourceUrl: $('#sourceUrl', sheet).value.trim(),
         ...img,
       };
@@ -535,6 +554,7 @@ function renderWeek(view) {
         const r = recipeById(m.recipeId);
         if (!r) return '';
         return `<div class="meal">
+          <i class="dot" style="background:${PROTEINS[proteinType(r)].color}" title="${PROTEINS[proteinType(r)].label}"></i>
           <span class="name" data-open="${r.id}">${esc(r.name)}${r.base ? `<small class="with">med ${esc(baseName(r))}</small>` : ''}</span>
           <span class="portions">
             <button class="stepper" data-step="-1" data-day="${i}" data-m="${m.id}" aria-label="Färre portioner">−</button>

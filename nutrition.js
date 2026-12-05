@@ -34,7 +34,7 @@ const TABLE = {
   // --- Fågel ---
   'kyckling|kycklingkött|strimlad kyckling': [150, 21, 0, 0],
   'kycklingfilé|kycklingbröst|kycklinginnerfilé|innerfilé': [110, 23, 0, 130],
-  'kycklinglår|kycklinglårfilé|lårfilé|kycklingben|kycklingklubba|klubbor|kycklingvingar': [180, 19, 0, 120],
+  'kycklinglår|kycklinglårfilé|lårfilé|kycklingben|kycklingklubba|kycklingklubbor|klubbor|kycklingvingar|kycklingvinge|kycklingvingarna': [180, 19, 0, 120],
   'hel kyckling|grillad kyckling|grillkyckling': [190, 20, 0, 1200],
   'kycklingfärs': [150, 18, 0, 0],
   'kalkon|kalkonfilé|kalkonbröst': [110, 24, 0, 0],
@@ -158,7 +158,7 @@ const TABLE = {
 const ENTRIES = [];
 for (const [keys, v] of Object.entries(TABLE)) for (const k of keys.split('|')) ENTRIES.push([k, v]);
 
-const norm = (s) => s.toLowerCase().replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i')
+const norm = (s) => s.toLowerCase().replace(/['´`]e/g, 'e').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i')
   .replace(/\(.*?\)/g, ' ').replace(/\b(färska?|frysta?|finhackade?|hackade?|skivade?|tärnade?|rivna?|riven|ekologiska?)\s/g, ' ').replace(/[^a-zåäö0-9% -]/g, ' ').replace(/\s+/g, ' ').trim();
 for (const e of ENTRIES) e[0] = norm(e[0]);
 ENTRIES.sort((a, b) => b[0].length - a[0].length); // längsta nyckelord först
@@ -218,7 +218,9 @@ export const lookup = (name) => lookupEntry(name)?.[1] || null;
 // För inköpslistan: samma vara under ett namn, även med olika stavning och böjning
 const SHOP_ALIAS = {
   tomat: 'tomater', morot: 'morötter', vitlök: 'vitlöksklyftor', vitlöksklyfta: 'vitlöksklyftor',
-  kycklingfilé: 'kyckling', kycklingbröst: 'kyckling', kycklingkött: 'kyckling', 'strimlad kyckling': 'kyckling',
+  // olika delar är olika varor; bara "kyckling" utan del gissas vara kycklingfilé
+  kyckling: 'kycklingfilé', kycklingbröst: 'kycklingfilé', kycklingkött: 'kycklingfilé', 'strimlad kyckling': 'kycklingfilé',
+  lårfilé: 'kycklinglårfilé', innerfilé: 'kycklinginnerfilé', färs: 'köttfärs',
   'gul lök': 'lök', champinjon: 'champinjoner', räka: 'räkor', ägget: 'ägg', bananer: 'banan', äpplen: 'äpple',
   kikärter: 'kikärtor', kikärt: 'kikärtor', spaghetti: 'spagetti', matgrädde: 'matlagningsgrädde',
   'creme fraiche': 'crème fraiche', cremefraiche: 'crème fraiche', fraiche: 'crème fraiche', soya: 'soja',
@@ -226,11 +228,15 @@ const SHOP_ALIAS = {
   mandel: 'mandlar', 'körsbärstomater': 'körsbärstomater',
 };
 const ALIAS_N = Object.fromEntries(Object.entries(SHOP_ALIAS).map(([k, v]) => [norm(k), v]));
+// normaliserat nyckelord -> originalstavning (med accenter) för visning
+const PRETTY = {};
+for (const keys of Object.keys(TABLE)) for (const k of keys.split('|')) PRETTY[norm(k)] ||= k;
 export function shopInfo(name) {
   const e = lookupEntry(name);
   if (!e) return null;
-  const key = ALIAS_N[e[0]] || e[0];
-  return { key, display: key, gPerMl: e[1][2] || 0, gPerPiece: e[1][3] || 0 };
+  const display = ALIAS_N[e[0]] || PRETTY[e[0]] || e[0];
+  const target = lookupEntry(display) || e; // värden för varan vi slår ihop till
+  return { key: norm(display), display, gPerMl: target[1][2] || 0, gPerPiece: target[1][3] || 0 };
 }
 
 // ---------- Mängd i gram ----------
@@ -274,4 +280,37 @@ export function estimateKcal(recipe) {
     proteinTotal: Math.round(protein), proteinPerPortion: Math.round(protein / sv),
     missing,
   };
+}
+
+// ---------- Proteintyp (för färgkodning) ----------
+export const PROTEINS = {
+  kyckling: { label: 'Kyckling', color: '#d99a00' },
+  nöt: { label: 'Nöt & lamm', color: '#c0392b' },
+  fläsk: { label: 'Fläsk', color: '#d9649a' },
+  färs: { label: 'Färs', color: '#8a5a3c' },
+  fisk: { label: 'Fisk & skaldjur', color: '#2f74d0' },
+  vego: { label: 'Vegetariskt', color: '#2e9d4f' },
+};
+const PROTEIN_RE = [
+  ['färs', /färs|köttbullar|hamburgare|burgare/],
+  ['kyckling', /kyckling|kalkon|anka|ankbröst|lårfilé|innerfilé|klubbor/],
+  ['fisk', /lax|torsk|sej|kolja|fisk|gös|abborre|tilapia|pangasius|hoki|kummel|spätta|sjötunga|piggvar|hälleflundra|regnbåge|röding|makrill|sill|strömming|tonfisk|räk|scampi|kräft|krabba|hummer|mussl|bläckfisk|calamares|kaviar|stenbitsrom|löjrom/],
+  ['fläsk', /fläsk|kotlett|karré|bacon|skinka|kassler|korv|chorizo|salami|pepperoni|prosciutto|pulled pork/],
+  ['nöt', /nöt|biff|högrev|grytbitar|oxkött|rostbiff|entrecote|oxfilé|flankstek|innanlår|kalv|lamm|vilt|älg|hjort|rådjur|renskav/],
+];
+// Huvudproteinet = den köttsort/fisk som väger mest i receptet, annars vegetariskt
+export function proteinType(recipe) {
+  if (recipe.protein && PROTEINS[recipe.protein]) return recipe.protein;
+  const weight = {};
+  for (const ing of recipe.ingredients || []) {
+    const e = lookupEntry(ing.name);
+    if (e && e[1][0] === 0) continue; // buljong, fond, kryddor
+    const text = (e ? e[0] : '') + ' ' + norm(ing.name || '');
+    const hit = PROTEIN_RE.find(([, re]) => re.test(text));
+    if (!hit) continue;
+    const g = e ? grams(ing, e[1]) : 0;
+    weight[hit[0]] = (weight[hit[0]] || 0) + (g || 50);
+  }
+  const best = Object.entries(weight).sort((a, b) => b[1] - a[1])[0];
+  return best ? best[0] : 'vego';
 }
