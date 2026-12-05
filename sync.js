@@ -368,4 +368,5 @@ export function initSync({ localStore, onRemoteChange, onStatusChange }) {
     if (document.visibilityState === 'visible') syncNow().catch(() => {});
   });
   window.addEventListener('online', () => syncNow().catch(() => {}));
+  window.addEventListener('focus', () => syncNow().catch(() => {})); // datorfönster som får fokus igen
 }
