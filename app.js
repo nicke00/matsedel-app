@@ -582,7 +582,7 @@ function renderWeek(view) {
         if (!r) return '';
         return `<div class="meal">
           <i class="dot" style="background:${tagOf(r).color}" title="${tagOf(r).label}"></i>
-          <span class="name" data-open="${r.id}">${esc(r.name)}${r.base ? `<small class="with">med ${esc(baseName(r))}</small>` : ''}</span>
+          <span class="name" data-open="${r.id}">${esc(r.name)}${(() => { const e = estimateKcal(withBase(r)); const parts = [r.base ? 'med ' + esc(baseName(r)) : '', e ? `≈${e.perPortion} kcal/port` : ''].filter(Boolean); return parts.length ? `<small class="with">${parts.join(' · ')}</small>` : ''; })()}</span>
           <span class="portions">
             <button class="stepper" data-step="-1" data-day="${i}" data-m="${m.id}" aria-label="Färre portioner">−</button>
             ${m.servings} p
