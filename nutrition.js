@@ -1,83 +1,244 @@
-// Grov kcal-uppskattning. Värden per 100 g är avrundade ungefärliga värden för vanliga
-// svenska livsmedel (i linje med Livsmedelsverkets livsmedelsdatabas). Det är en uppskattning.
-// [nyckelord (regex), kcal/100 g, protein g/100 g, gram per ml (densitet), gram per styck]
-const FOODS = [
-  // såser, smaksättare och konserver (före de bredare orden nedan)
-  [/chutney/, 230, 0.6, 1.2, 0], [/sambal|chilisås|sriracha/, 60, 1.5, 1.05, 0], [/soja|soya|teriyaki|ostronsås|fisksås/, 60, 6, 1.1, 0],
-  [/ketchup/, 110, 1.2, 1.15, 0], [/majonnäs|majonäs|aioli/, 700, 1, 0.95, 0], [/bearnaise/, 500, 1, 1.0, 0],
-  [/pesto/, 450, 5, 1.0, 0], [/curry ?pasta|currypasta|red curry|green curry/, 150, 3, 1.0, 0],
-  [/tacosås|salsa/, 40, 1.5, 1.05, 230], [/tomatsås|pastasås/, 60, 1.5, 1.05, 500], [/barbecuesås|bbq/, 170, 1, 1.15, 0],
-  [/kvarg/, 65, 11, 1.05, 0], [/keso|cottage/, 90, 12, 1.0, 250], [/turkisk yoghurt|grekisk yoghurt/, 120, 6, 1.05, 0],
-  [/havredryck|sojadryck|mandeldryck/, 45, 1, 1.03, 0], [/glass/, 200, 3.5, 0.6, 0], [/choklad/, 540, 7, 0.6, 0],
-  [/jordnötssmör/, 600, 25, 1.0, 0], [/jordnöt/, 590, 26, 0.6, 0], [/sesamfrö|solrosfrö|pumpafrö|frön/, 580, 22, 0.6, 0],
-  [/quinoa|bulgur|couscous/, 360, 13, 0.75, 0], [/mango/, 60, 0.8, 0.6, 200], [/ananas/, 50, 0.5, 0.6, 0], [/russin/, 300, 3, 0.6, 0],
-  [/räkor|scampi/, 90, 19, 0.6, 0], [/ugnsbakad|grillad kyckling|kycklingklubb|kycklinglår/, 190, 20, 0, 120],
-  [/chorizo|salami/, 400, 22, 0, 0], [/falukorv/, 230, 10, 0, 800], [/prinskorv|grillkorv|wienerkorv/, 230, 11, 0, 50],
-  [/lövbiff|entrecote|ryggbiff/, 150, 22, 0, 0], [/lamm/, 230, 18, 0, 0], [/vilt|älg|hjort/, 120, 22, 0, 0],
-  [/sill/, 200, 12, 0, 0], [/makrill/, 250, 18, 0, 0], [/kräftor|krabba|musslor/, 80, 15, 0, 0],
-  [/purjo/, 30, 1.5, 0.3, 200], [/selleri/, 20, 1, 0.5, 50], [/kål|grönkål|vitkål|rödkål|brysselkål/, 30, 2, 0.3, 800],
-  [/rödbet/, 40, 1.5, 0.6, 100], [/aubergine/, 22, 1, 0, 300], [/bönor|kikärt|linser/, 110, 7, 0.75, 400],
-  [/sötmandel|hasselnöt|valnöt|pecan/, 650, 15, 0.55, 0], [/kokos/, 650, 7, 0.4, 0],
-  [/potatismos/, 100, 2, 1.0, 0], [/pommes/, 250, 3, 0, 0], [/gnocchi/, 150, 4, 0, 0],
-  [/buljong|fond|vatten|vin\b|salt|peppar|krydd|pulver|senap|ättika|vinäger|soja/, 0, 0, 1.0, 0],
-  [/vitlök/, 140, 6, 0.6, 5], [/sötpotatis/, 85, 1.6, 0, 250],
-  [/vispgrädde/, 300, 2, 1.0, 0], [/matlagningsgrädde|matgrädde/, 150, 3, 1.0, 0], [/kaffegrädde/, 120, 3, 1.0, 0],
-  [/gräddfil/, 200, 3, 1.0, 0], [/crème fraiche|creme fraiche/, 290, 2.5, 1.0, 0], [/kokosmjölk/, 180, 2, 1.0, 400],
-  [/filmjölk|yoghurt/, 60, 3.5, 1.0, 0], [/mjölk/, 50, 3.5, 1.03, 0],
-  [/smör|margarin/, 740, 0.5, 0.95, 0], [/olja/, 900, 0, 0.92, 0],
-  [/parmesan/, 400, 35, 0.4, 0], [/mozzarella/, 250, 18, 0.5, 125], [/fetaost/, 270, 17, 0.6, 150], [/halloumi/, 320, 22, 0.6, 200],
-  [/(^|\s)(riven |rivd )?ost(\s|$)|ost,|cheddar|prästost|grevé|herrgård|västerbotten/, 350, 27, 0.45, 0], [/ägg/, 140, 12.5, 1.0, 55],
-  [/bacon/, 400, 14, 0, 0], [/korv/, 250, 11, 0, 0], [/skinka/, 120, 19, 0, 0],
-  [/kycklingfilé|kycklingbröst/, 110, 23, 0, 130], [/kyckling/, 170, 20, 0, 0],
-  [/köttfärs|nötfärs/, 230, 19, 0, 0], [/blandfärs/, 250, 17, 0, 0], [/färs/, 220, 18, 0, 0],
-  [/fläskfilé/, 120, 22, 0, 0], [/fläsk/, 250, 17, 0, 0], [/biff|oxfilé|nötkött|högrev/, 170, 21, 0, 0],
-  [/lax/, 200, 20, 0, 125], [/torsk|sej|kolja|vit fisk/, 80, 18, 0, 125], [/räkor/, 90, 19, 0, 0], [/tonfisk/, 110, 25, 0, 0],
-  [/tofu/, 130, 13, 0, 0], [/bönor|kikärt|linser/, 110, 7, 0.75, 400],
-  [/vetemjöl|mjöl/, 350, 10, 0.6, 0], [/socker/, 400, 0, 0.85, 0], [/honung|sirap/, 310, 0.3, 1.4, 0],
-  [/ris/, 350, 7, 0.85, 0], [/pasta|spagetti|makaron|penne|nudlar|lasagneplattor/, 360, 12, 0.4, 0],
-  [/havregryn/, 370, 13, 0.35, 0], [/ströbröd/, 380, 12, 0.45, 0], [/bröd/, 250, 8, 0, 40], [/tortilla/, 300, 8, 0, 40],
-  [/potatis/, 75, 2, 0, 100],
-  [/lök/, 35, 1, 0.6, 100], [/morot|morötter/, 35, 0.8, 0.6, 70],
-  [/tomatpuré/, 90, 4, 1.1, 0], [/krossade tomater|passerade tomater/, 25, 1.2, 1.0, 400], [/tomat/, 20, 0.9, 0.6, 100],
-  [/paprika(?!pulver)/, 30, 1, 0.5, 150], [/gurka/, 12, 0.7, 0, 300], [/zucchini|squash/, 17, 1.2, 0, 250],
-  [/broccoli|blomkål/, 30, 3, 0.3, 400], [/spenat|sallad|ruccola/, 20, 2.5, 0.1, 0], [/champinjon|svamp/, 25, 3, 0.4, 0],
-  [/majs/, 90, 3, 0.7, 300], [/ärtor/, 75, 5.5, 0.65, 0], [/avokado/, 200, 2, 0, 150], [/citron|lime/, 30, 1, 1.0, 100],
-  [/äpple/, 50, 0.3, 0, 150], [/banan/, 90, 1.1, 0, 120], [/nötter|mandel|cashew/, 600, 20, 0.55, 0],
-  [/bröst|filé/, 120, 22, 0, 130], // generell reserv
-];
+// Ungefärlig kcal- och proteinuppskattning. Värdena per 100 g är avrundade och i linje med
+// vanliga värden i Livsmedelsverkets livsmedelsdatabas. Det är en uppskattning, inte exakt.
+//
+// Rad: 'nyckelord|synonym|...': [kcal/100 g, protein g/100 g, gram per ml, gram per styck/förp]
+// Matchning: längsta nyckelord som finns i ingrediensnamnet vinner, annars ungefärlig träff.
+const TABLE = {
+  // --- Mejeri ---
+  'vispgrädde|grädde 40|40% grädde|tjock grädde': [340, 2, 1.0, 0],
+  'grädde|gräddskvätt': [300, 2, 1.0, 0],
+  'matlagningsgrädde|matgrädde|grädde 15|15% grädde|lätt grädde': [150, 3, 1.0, 0],
+  'kaffegrädde|grädde 12': [120, 3, 1.0, 0],
+  'havregrädde|sojagrädde|ikaffe|växtbaserad grädde|oatly': [150, 1, 1.0, 0],
+  'crème fraiche|creme fraiche|cremefraiche|fraiche': [290, 2.5, 1.0, 200],
+  'lätt crème fraiche|lätt creme fraiche': [150, 3, 1.0, 200],
+  'gräddfil': [200, 3, 1.0, 300],
+  'turkisk yoghurt|grekisk yoghurt': [120, 6, 1.05, 0],
+  'yoghurt|filmjölk|a-fil|kefir': [60, 3.5, 1.03, 0],
+  'kvarg': [65, 11, 1.05, 500],
+  'keso|cottage cheese|cottagecheese': [90, 12, 1.0, 250],
+  'mjölk|standardmjölk|mellanmjölk|lättmjölk': [50, 3.5, 1.03, 0],
+  'havredryck|havremjölk|sojadryck|sojamjölk|mandeldryck|växtdryck': [45, 1, 1.03, 0],
+  'kokosmjölk|kokosgrädde': [180, 2, 1.0, 400],
+  'smör|bregott|margarin|matfett|flytande margarin': [720, 0.5, 0.95, 0],
+  'olja|olivolja|rapsolja|solrosolja|sesamolja|kokosolja': [900, 0, 0.92, 0],
+  'ost|riven ost|hårdost|prästost|herrgård|grevé|västerbotten|cheddar|gouda|emmentaler|gratängost': [380, 27, 0.4, 0],
+  'parmesan|parmigiano|grana padano|pecorino': [400, 35, 0.4, 0],
+  'mozzarella|burrata': [250, 18, 0.5, 125],
+  'fetaost|feta|salladsost|vitost': [270, 17, 0.6, 150],
+  'halloumi|grillost': [320, 22, 0.6, 200],
+  'färskost|philadelphia|mascarpone|cream cheese': [250, 6, 1.0, 200],
+  'getost|chevre|brie|camembert|ädelost|gorgonzola|blåmögelost': [330, 20, 0.5, 0],
+  'ricotta': [150, 10, 1.0, 250],
+  'ägg|ägget|äggula|äggvita': [140, 12.5, 1.0, 55],
+  // --- Fågel ---
+  'kyckling|kycklingkött|strimlad kyckling': [150, 21, 0, 0],
+  'kycklingfilé|kycklingbröst|kycklinginnerfilé|innerfilé': [110, 23, 0, 130],
+  'kycklinglår|kycklinglårfilé|lårfilé|kycklingben|kycklingklubba|klubbor|kycklingvingar': [180, 19, 0, 120],
+  'hel kyckling|grillad kyckling|grillkyckling': [190, 20, 0, 1200],
+  'kycklingfärs': [150, 18, 0, 0],
+  'kalkon|kalkonfilé|kalkonbröst': [110, 24, 0, 0],
+  'anka|ankbröst': [200, 19, 0, 0],
+  // --- Kött ---
+  'köttfärs|nötfärs|blandfärs|färs': [230, 18, 0, 0],
+  'fläskfärs': [250, 17, 0, 0],
+  'lammfärs': [250, 17, 0, 0],
+  'högrev|grytbitar|nötkött|oxkött|rostbiff|biff|lövbiff|entrecote|ryggbiff|oxfilé|flankstek|innanlår': [170, 21, 0, 0],
+  'fläskfilé': [120, 22, 0, 400],
+  'fläskkotlett|kotlett|karré|fläskkarré|fläskytterfilé|fläskkött|fläsk': [220, 19, 0, 150],
+  'sidfläsk|rimmat fläsk|stekfläsk|fläsksida': [450, 13, 0, 0],
+  'pulled pork|bogfläsk': [230, 18, 0, 0],
+  'lamm|lammkött|lammstek|lammracks|lammkotlett': [230, 18, 0, 0],
+  'viltkött|älg|hjort|rådjur|renskav|viltfärs': [120, 22, 0, 0],
+  'kalv|kalvkött|kalvfärs': [150, 20, 0, 0],
+  'bacon|baconskivor': [400, 14, 0, 0],
+  'skinka|kokt skinka|rökt skinka|kassler|prosciutto|parmaskinka|serranoskinka': [140, 20, 0, 0],
+  'korv|falukorv|prinskorv|grillkorv|wienerkorv|kabanoss|isterband': [250, 11, 0, 0],
+  'chorizo|salami|pepperoni': [400, 22, 0, 0],
+  'leverpastej': [250, 10, 0, 0],
+  'köttbullar': [230, 14, 0, 15],
+  'hamburgare|burgare': [250, 17, 0, 125],
+  // --- Fisk och skaldjur ---
+  'lax|laxfilé|rökt lax|gravad lax|varmrökt lax': [200, 20, 0, 125],
+  'torsk|torskfilé|torskrygg|sej|kolja|vitfisk|vit fisk|gös|abborre|tilapia|pangasius|hoki|kummel|fiskfilé|fisk': [80, 18, 0, 125],
+  'rödspätta|spätta|sjötunga|piggvar|hälleflundra': [90, 18, 0, 125],
+  'regnbåge|röding': [150, 20, 0, 125],
+  'makrill|sill|strömming|inlagd sill': [220, 16, 0, 0],
+  'tonfisk': [110, 25, 0, 150],
+  'räkor|räka|scampi|jätteräkor|handskalade räkor': [90, 19, 0.6, 0],
+  'kräftor|krabba|hummer|musslor|blåmusslor|bläckfisk|calamares|pilgrimsmusslor': [80, 15, 0, 0],
+  'fiskpinnar|panerad fisk': [200, 12, 0, 25],
+  'kaviar|stenbitsrom|löjrom': [250, 15, 1.0, 0],
+  // --- Vegetariskt protein ---
+  'tofu': [130, 13, 0, 400],
+  'quorn|sojafärs|vegofärs|vegansk färs|växtbaserad färs|oumph|vegobitar|sojabitar|filébitar': [170, 18, 0, 0],
+  'tempeh': [190, 19, 0, 0],
+  'bönor|kidneybönor|vita bönor|svarta bönor|bruna bönor|borlottibönor|edamame': [110, 7, 0.75, 400],
+  'kikärtor|kikärter|kikärt': [140, 7, 0.75, 400],
+  'linser|röda linser|gröna linser|belugalinser': [120, 9, 0.8, 0],
+  'torkade linser|torkade bönor|torkade kikärtor': [340, 23, 0.85, 0],
+  'hummus': [250, 7, 1.0, 0],
+  'jordnötssmör': [600, 25, 1.0, 0],
+  'jordnötter|jordnöt|cashew|cashewnötter|mandel|mandlar|nötter|hasselnötter|valnötter|pecannötter|pistage': [600, 20, 0.55, 0],
+  'sesamfrön|solrosfrön|pumpafrön|chiafrön|linfrön|frön': [550, 22, 0.6, 0],
+  // --- Spannmål, ris, pasta, bröd ---
+  'ris|jasminris|basmatiris|fullkornsris|långkornigt ris|arborioris|risottoris|sushiris': [350, 7, 0.85, 0],
+  'kokt ris': [130, 2.7, 0.75, 0],
+  'pasta|spaghetti|spagetti|makaroner|penne|fusilli|tagliatelle|lasagneplattor|farfalle|rigatoni|linguine|orzo|tortellini|ravioli': [360, 12, 0.4, 0],
+  'nudlar|äggnudlar|risnudlar|glasnudlar|udon|ramen': [360, 10, 0.4, 0],
+  'couscous|bulgur|matvete|quinoa|korngryn': [360, 12, 0.75, 0],
+  'havregryn|müsli|granola': [370, 13, 0.35, 0],
+  'vetemjöl|mjöl|rågmjöl|grahamsmjöl|dinkelmjöl|majsstärkelse|maizena|potatismjöl': [350, 10, 0.6, 0],
+  'ströbröd|panko': [380, 12, 0.45, 0],
+  'bröd|limpa|formbröd|baguette|ciabatta|surdegsbröd|rostbröd|hamburgerbröd|pitabröd|naanbröd|naan': [260, 8, 0, 40],
+  'tortilla|tortillabröd|wraps|tunnbröd': [300, 8, 0, 40],
+  'knäckebröd': [350, 10, 0, 12],
+  'pizzadeg|smördeg|pajdeg|pajskal': [350, 7, 0, 0],
+  'tacoskal': [480, 6, 0, 12],
+  'gnocchi': [150, 4, 0, 0],
+  // --- Potatis och rotfrukter ---
+  'potatis|färskpotatis|fast potatis|mjölig potatis|klyftpotatis': [75, 2, 0.7, 100],
+  'sötpotatis': [85, 1.6, 0.7, 250],
+  'potatismos': [100, 2, 1.0, 0],
+  'pommes|pommes frites': [250, 3, 0, 0],
+  'morot|morötter': [35, 0.8, 0.6, 70],
+  'palsternacka|rotselleri|kålrot|rödbeta|rödbetor|jordärtskocka': [40, 1.5, 0.6, 150],
+  // --- Grönsaker ---
+  'lök|gul lök|rödlök|schalottenlök|silverlök|salladslök|vårlök|purjolök|purjo': [35, 1.2, 0.6, 100],
+  'vitlök|vitlöksklyfta|vitlöksklyftor': [140, 6, 0.6, 5],
+  'tomat|tomater|körsbärstomater|cocktailtomater|plommontomater': [20, 0.9, 0.6, 100],
+  'krossade tomater|passerade tomater|tomatkross|tomatpassata|hela tomater|tomater på burk': [25, 1.2, 1.0, 400],
+  'tomatpuré|tomatpure': [90, 4, 1.1, 0],
+  'soltorkade tomater': [200, 5, 0.6, 0],
+  'paprika|röd paprika|gul paprika|grön paprika|spetspaprika': [30, 1, 0.5, 150],
+  'gurka|slanggurka': [12, 0.7, 0.5, 300],
+  'zucchini|squash|aubergine': [20, 1.2, 0.5, 250],
+  'broccoli|blomkål|romanesco|broccolini': [30, 3, 0.3, 400],
+  'kål|vitkål|rödkål|spetskål|savoykål|grönkål|brysselkål|pak choi|salladskål': [30, 2, 0.3, 800],
+  'spenat|bladspenat|sallad|isbergssallad|romansallad|ruccola|babyspenat|mangold': [20, 2.5, 0.1, 0],
+  'champinjoner|champinjon|svamp|kantareller|skogssvamp|shiitake|portabello|ostronskivling': [25, 3, 0.4, 0],
+  'majs|majskorn|majskolv': [90, 3, 0.7, 300],
+  'ärtor|gröna ärtor|sockerärtor|haricots verts|gröna bönor|brytbönor|frysta grönsaker|wokgrönsaker': [60, 4, 0.6, 0],
+  'avokado': [200, 2, 0, 150],
+  'oliver': [150, 1, 0.6, 0],
+  'kapris|jalapeño|jalapeno|chilifrukt|ingefära': [30, 1.5, 0.6, 10],
+  'sparris': [20, 2.5, 0, 20],
+  'fänkål|selleri|blekselleri|stjälkselleri': [20, 1, 0.5, 50],
+  // --- Frukt och bär ---
+  'äpple|äpplen|päron': [50, 0.3, 0.6, 150],
+  'banan|bananer': [90, 1.1, 0, 120],
+  'citron|lime|apelsin|clementin|grapefrukt': [35, 1, 1.0, 100],
+  'citronsaft|limesaft|pressad citron|apelsinjuice|juice': [30, 0.4, 1.0, 0],
+  'mango|ananas|melon|vattenmelon|kiwi|persika|nektarin|plommon|druvor|vindruvor': [55, 0.7, 0.6, 200],
+  'bär|blåbär|hallon|jordgubbar|lingon|frysta bär': [45, 0.8, 0.6, 0],
+  'russin|dadlar|torkad frukt': [300, 3, 0.6, 0],
+  'kokosflingor|riven kokos': [650, 7, 0.4, 0],
+  // --- Såser och smaksättare ---
+  'chutney|mango chutney|mangochutney': [230, 0.6, 1.2, 0],
+  'sambal|sambal oelek|chilisås|sriracha|sweet chili|sweet chilisås': [80, 1.5, 1.1, 0],
+  'soja|soya|sojasås|soyasås|japansk soja|teriyaki|ostronsås|fisksås|hoisin': [70, 5, 1.1, 0],
+  'ketchup': [110, 1.2, 1.15, 0],
+  'majonnäs|majonäs|aioli|remoulad|bearnaise|hollandaise': [600, 1, 0.95, 0],
+  'pesto|rött pesto|grönt pesto': [450, 5, 1.0, 0],
+  'currypasta|röd currypasta|grön currypasta|tikka masala|curry paste': [150, 3, 1.0, 0],
+  'tacosås|salsa': [40, 1.5, 1.05, 230],
+  'tomatsås|pastasås|pizzasås|marinara': [60, 1.5, 1.05, 500],
+  'barbecuesås|bbq-sås|bbq sås|grillsås': [170, 1, 1.15, 0],
+  'senap|dijonsenap|grovkornig senap': [100, 6, 1.05, 0],
+  'socker|strösocker|farinsocker|råsocker|florsocker': [400, 0, 0.85, 0],
+  'honung|sirap|lönnsirap|agavesirap|ljus sirap|mörk sirap': [310, 0.3, 1.4, 0],
+  'sylt|marmelad|lingonsylt': [200, 0.4, 1.3, 0],
+  'choklad|mörk choklad|mjölkchoklad|kakao': [540, 7, 0.6, 0],
+  'glass|vaniljglass': [200, 3.5, 0.6, 0],
+  // --- Försumbart (räknas inte) ---
+  'buljong|fond|buljongtärning|kycklingfond|grönsaksfond|kalvfond|vatten|salt|flingsalt|peppar|svartpeppar|vitpeppar|krydda|kryddor|kryddmix|tacokrydda|paprikapulver|curry|currypulver|spiskummin|kummin|kanel|kardemumma|muskot|nejlika|oregano|timjan|basilika|rosmarin|dragon|persilja|dill|gräslök|koriander|mynta|lagerblad|chiliflakes|chilipulver|cayennepeppar|gurkmeja|garam masala|vinäger|ättika|vitvinsvinäger|balsamvinäger|bakpulver|bikarbonat|jäst|vaniljsocker|vanilj|gelatin|citronskal|limeskal|worcestershiresås|tabasco|vitt vin|rött vin|vin|öl': [0, 0, 1.0, 0],
+};
 
-const VOL_ML = { ml: 1, cl: 10, dl: 100, l: 1000, krm: 1, tsk: 5, msk: 15 };
-const MASS_G = { g: 1, hg: 100, kg: 1000 };
-const PACK_G = { förp: 400, burk: 400, paket: 400 };
+// ---------- Uppslag ----------
+const ENTRIES = [];
+for (const [keys, v] of Object.entries(TABLE)) for (const k of keys.split('|')) ENTRIES.push([k, v]);
 
-function lookup(name) {
-  const n = name.toLowerCase();
-  return FOODS.find(([re]) => re.test(n));
+const norm = (s) => s.toLowerCase().replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i')
+  .replace(/\(.*?\)/g, ' ').replace(/\b(färska?|frysta?|finhackade?|hackade?|skivade?|tärnade?|rivna?|riven|ekologiska?)\s/g, ' ').replace(/[^a-zåäö0-9% -]/g, ' ').replace(/\s+/g, ' ').trim();
+for (const e of ENTRIES) e[0] = norm(e[0]);
+ENTRIES.sort((a, b) => b[0].length - a[0].length); // längsta nyckelord först
+
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      best = Math.min(best, cur[j]);
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
 }
 
-function grams(ing, food) {
+const memo = new Map();
+export function lookup(name) {
+  const n = norm(name || '');
+  if (memo.has(n)) return memo.get(n);
+  let hit = null;
+  // 1) längsta nyckelord som finns i namnet (fångar sammansättningar som "kycklinglårfilé")
+  const padded = ' ' + n + ' ';
+  for (const [k, v] of ENTRIES) {
+    if (k.length <= 3 ? padded.includes(' ' + k + ' ') : n.includes(k)) { hit = v; break; }
+  }
+  // 2) ungefärlig träff per ord: böjningar och stavfel ("kycklingen", "tomatter", "graddfil")
+  if (!hit) {
+    const words = n.split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length);
+    outer: for (const w of words) {
+      const stem = w.replace(/(arna|orna|erna|en|et|na|ar|or|er)$/, '');
+      for (const [k, v] of ENTRIES) {
+        if (k.length < 4 || k.includes(' ')) continue;
+        if (stem.length >= 4 && k.startsWith(stem)) { hit = v; break outer; }
+        const max = k.length >= 7 ? 2 : 1;
+        if (editDistance(w, k, max) <= max) { hit = v; break outer; }
+      }
+    }
+  }
+  memo.set(n, hit);
+  return hit;
+}
+
+// ---------- Mängd i gram ----------
+const VOL_ML = { ml: 1, cl: 10, dl: 100, l: 1000, krm: 1, tsk: 5, msk: 15 };
+const MASS_G = { g: 1, hg: 100, kg: 1000 };
+const PACK_G = { förp: 400, burk: 400, paket: 400, påse: 300, ask: 250 };
+
+function grams(ing, v) {
   const a = ing.amount;
   if (a == null) return 0;
   const u = (ing.unit || '').toLowerCase();
   if (MASS_G[u]) return a * MASS_G[u];
-  if (VOL_ML[u]) return a * VOL_ML[u] * (food[3] || 1);
-  if (PACK_G[u]) return a * (food[4] || PACK_G[u]);
+  if (VOL_ML[u]) return a * VOL_ML[u] * (v[2] || 1);
+  if (PACK_G[u]) return a * (v[3] || PACK_G[u]);
   if (u === 'klyfta') return a * 5;
-  if (!u || u === 'st') return a * (food[4] || 100);
+  if (u === 'skiva') return a * 20;
+  if (u === 'nypa' || u === 'kvist' || u === 'knippe' || u === 'kruka') return 0;
+  if (!u || u === 'st') return a * (v[3] || 100);
   return 0;
 }
 
+// Små mängder (kryddor, skvättar) är bara bonus och påverkar inte bedömningen
+const isSmall = (ing) => ing.amount == null || ['krm', 'tsk', 'msk', 'nypa', 'kvist', 'klyfta', 'knippe', 'kruka'].includes((ing.unit || '').toLowerCase());
+
 // Returnerar { perPortion, total, proteinPerPortion, proteinTotal, missing } eller null.
-// missing = ingredienser med mängd som inte kändes igen (då är summan ofullständig).
+// missing = större ingredienser som inte kändes igen (då blir siffran något för låg).
 export function estimateKcal(recipe) {
   let total = 0, protein = 0, counted = 0;
   const missing = [];
   for (const ing of recipe.ingredients || []) {
-    const food = lookup(ing.name || '');
-    if (!food) { if (ing.amount != null && ing.name) missing.push(ing.name); continue; }
-    if (food[1] === 0) continue;
-    const g = grams(ing, food);
-    if (g > 0) { total += (g * food[1]) / 100; protein += (g * food[2]) / 100; counted++; }
+    const v = lookup(ing.name);
+    if (!v) { if (!isSmall(ing) && ing.name) missing.push(ing.name); continue; }
+    if (v[0] === 0) continue;
+    const g = grams(ing, v);
+    if (g > 0) { total += (g * v[0]) / 100; protein += (g * v[1]) / 100; counted++; }
   }
   if (!counted) return null;
   const sv = recipe.servings || 1;

@@ -125,7 +125,7 @@ function render() {
 // Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
 function nutriShort(r) {
   const e = estimateKcal(r);
-  return e ? ` · ${e.missing.length ? 'minst ' : '≈'}${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
+  return e ? ` · ≈${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
 }
 
 function plannedDays(recipeId) {
@@ -236,7 +236,7 @@ function openRecipe(id) {
   openSheet(`
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
-    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Ofullständig: saknar värden för ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
+    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Saknar värden för (räknas inte med): ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
