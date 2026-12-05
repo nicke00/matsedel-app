@@ -68,7 +68,7 @@ const save = (key) => storage.set(key, state[key]);
 
 function exampleRecipe() {
   return {
-    id: uid(), name: 'Krämig kycklinggryta (exempel)', servings: 4, image: '', sourceUrl: '',
+    id: 'exempel-kycklinggryta', name: 'Krämig kycklinggryta (exempel)', servings: 4, image: '', sourceUrl: '',
     ingredients: [
       '600 g kycklingfilé', '1 gul lök', '2 vitlöksklyftor', '2 dl matlagningsgrädde',
       '1 dl vatten', '1 msk kycklingfond', '2 tsk paprikapulver', '1 msk smör', '4 dl ris',
@@ -365,7 +365,7 @@ function openRecipe(id) {
       const n = +b.dataset.my, who = raterId();
       const ratings = { ...(r.ratings || {}) };
       if (ratings[who] === n) delete ratings[who]; else ratings[who] = n; // samma stjärna igen tar bort betyget
-      state.recipes = state.recipes.map((x) => (x.id === r.id ? { ...x, ratings } : x));
+      state.recipes = state.recipes.map((x) => (x.id === r.id ? { ...x, ratings, updatedAt: Date.now() } : x));
       await save('recipes'); render(); openRecipe(r.id);
     }));
     if (r.communityId && !community.mine.has(r.id) && $('#rateBox', sheet)) bindRating(sheet, { id: r.communityId, isMine: false }, () => openRecipe(id));
@@ -571,6 +571,7 @@ function openEditor(recipe, isImport = false) {
         const first = [r.sourceUrl, data.sourceUrl].find((u) => /^https?:\/\//i.test(u || ''));
         if (!data.importedFrom && first) data.importedFrom = first;
       }
+      data.updatedAt = Date.now();
       if (r.id) {
         state.recipes = state.recipes.map((x) => (x.id === r.id ? data : x));
       } else {
@@ -966,9 +967,12 @@ function syncStatusHtml() {
   return `<div class="card">${who}
     <p style="margin:0 0 4px">Hushåll: <b>${esc(st.household.name)}</b></p>
     <p style="margin:0 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">Inbjudningskod: <b style="letter-spacing:.12em">${esc(st.household.invite_code)}</b> <button type="button" class="chip small" id="sCopy">Kopiera</button></p>
+    <p class="hint" style="margin:0 0 4px">${state.recipes.length} recept i den här enheten · ${st.cloudRecipes} i molnet</p>
     <p class="${s.ok ? 'hint' : 'error'}" id="sStatus" style="margin:0">${s.ok ? '<span style="color:var(--green)">● </span>' : ''}${esc(s.text)}</p>
   </div>
-  <div class="actions"><button class="btn" id="sOut">Logga ut</button><button class="btn danger" id="sLeave">Lämna hushållet</button><button class="btn primary" id="sNow">Synka nu</button></div>`;
+  ${st.households > 1 ? `<p class="hint">Kontot är med i ${st.households} hushåll. <button type="button" class="chip small" id="sMerge">Slå ihop till ett</button></p>` : ''}
+  <div class="actions"><button class="btn" id="sOut">Logga ut</button><button class="btn danger" id="sLeave">Lämna hushållet</button><button class="btn primary" id="sNow">Synka nu</button></div>
+  <button type="button" class="chip small" id="sJoin" style="margin-top:4px">Gå med i ett annat hushåll med kod</button>`;
 }
 
 function bindSyncStatus(sheet) {
@@ -988,10 +992,31 @@ function bindSyncStatus(sheet) {
   if (copy) copy.onclick = async () => {
     try { await navigator.clipboard.writeText(st.household.invite_code); toast('Koden kopierad'); } catch { toast('Koden är ' + st.household.invite_code); }
   };
+  const merge = $('#sMerge', sheet);
+  if (merge) merge.onclick = async () => {
+    merge.disabled = true; merge.textContent = 'Slår ihop…';
+    try { await sync.mergeAllHouseholds(); toast('Hushållen är ihopslagna'); } catch (e) { toast('Misslyckades: ' + e.message); }
+    openSettings();
+  };
+  const join = $('#sJoin', sheet);
+  if (join) join.onclick = () => openSheet(`
+    <h2>Gå med i ett annat hushåll</h2>
+    <p class="hint">Dina recept och din planering följer med in i det nya hushållet. Inget raderas.</p>
+    <label class="field">Inbjudningskod<input id="code" autocapitalize="characters" maxlength="6" placeholder="T.ex. 3F9A2C"></label>
+    <div class="error" id="err" hidden></div>
+    <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="go">Gå med</button></div>
+  `, (sh) => {
+    $('#no', sh).onclick = openSettings;
+    $('#go', sh).onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Går med…';
+      try { await sync.joinHousehold($('#code', sh).value); toast('Du är med i hushållet'); openSettings(); }
+      catch (err) { const el = $('#err', sh); el.textContent = err.message; el.hidden = false; e.target.disabled = false; e.target.textContent = 'Gå med'; }
+    };
+  });
   const now = $('#sNow', sheet);
   if (now) now.onclick = async () => {
     now.disabled = true; now.textContent = 'Synkar…';
-    try { await sync.syncNow(); toast('Synkat'); } catch { /* visas i statusraden */ }
+    try { await sync.reconcile(); toast('Synkat'); } catch { /* visas i statusraden */ }
     if ($('#sNow')) openSettings();
   };
 }
@@ -1042,7 +1067,7 @@ function openHousehold() {
       <div class="section-title"><span>Gå med i ett hushåll</span></div>
       <label class="field">Inbjudningskod<input id="code" autocapitalize="characters" maxlength="6" placeholder="T.ex. 3F9A2C"></label>
       <button class="btn primary block" id="join">Gå med</button>
-      <p class="hint">Telefonens recept och planering ersätts av hushållets. Spara en säkerhetskopia först om du vill ta med något.</p>
+      <p class="hint">Dina recept och din planering slås ihop med hushållets. Inget raderas.</p>
       <div class="section-title"><span>eller</span></div>
       <button class="btn block" id="create">Skapa nytt hushåll med min data</button>
       <div class="error" id="err" hidden></div>
@@ -1056,7 +1081,7 @@ function openHousehold() {
       $('#create', sheet).onclick = async (e) => {
         busy(e.target, true, 'Skapar…');
         try {
-          await sync.createHousehold('Vårt hushåll', { recipes: state.recipes, plan: state.plan, shop: state.shop });
+          await sync.createHousehold('Mitt hushåll');
           openHousehold();
         } catch (err) { fail(sheet, err); busy(e.target, false, 'Skapa nytt hushåll med min data'); }
       };
@@ -1088,7 +1113,7 @@ function openHousehold() {
     };
     $('#now', sheet).onclick = async (e) => {
       busy(e.target, true, 'Synkar…');
-      try { await sync.syncNow(); openHousehold(); toast('Synkat'); }
+      try { await sync.reconcile(); openHousehold(); toast('Synkat'); }
       catch (err) { fail(sheet, err); busy(e.target, false, 'Synka nu'); }
     };
     $('#out', sheet).onclick = async () => {

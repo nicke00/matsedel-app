@@ -74,12 +74,6 @@ export function noteLocalChange(key, value) {
   schedulePush();
 }
 
-function markAllDirty(values) {
-  mirror = {};
-  meta.dirty = {};
-  if (!meta.household) return;
-  for (const [key, value] of Object.entries(values)) noteLocalChange(key, value);
-}
 
 // ---------- HTTP ----------
 export async function api(path, { method = 'GET', body, auth = true, headers = {} } = {}) {
@@ -125,13 +119,13 @@ async function ensureFreshToken() {
 export async function signIn(email, password) {
   const r = await api('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email, password } });
   setSession(r);
-  await loadHousehold();
+  await loadHousehold().catch((e) => { lastError = e.message || String(e); onStatus(); });
 }
 export async function signUp(email, password) {
   const r = await api('/auth/v1/signup', { method: 'POST', auth: false, body: { email, password } });
   if (!r?.access_token) throw new Error('Kontot skapades men måste bekräftas via e-post. Stäng av "Confirm email" i Supabase.');
   setSession(r);
-  await loadHousehold();
+  await loadHousehold().catch((e) => { lastError = e.message || String(e); onStatus(); });
 }
 export async function logout() {
   try { await api('/auth/v1/logout', { method: 'POST' }); } catch { /* ok offline */ }
@@ -142,28 +136,121 @@ export async function logout() {
 }
 
 // ---------- Hushåll ----------
-async function loadHousehold() {
-  const rows = await api('/rest/v1/households?select=id,name,invite_code&limit=1');
-  meta.household = rows[0] || null;
+// Ett konto har alltid ett hushåll: finns inget skapas "Mitt hushåll" automatiskt.
+// Har kontot flera hushåll används det som enheten redan använder, annars det äldsta.
+async function loadHousehold({ autoCreate = true } = {}) {
+  const rows = await api('/rest/v1/households?select=id,name,invite_code,created_at&order=created_at.asc');
+  meta.households = rows;
+  const keep = meta.household && rows.find((h) => h.id === meta.household.id);
+  const pick = keep || rows[0] || null;
+  if (!pick && autoCreate) return createHousehold('Mitt hushåll');
+  if (pick?.id !== meta.household?.id) { meta.household = pick; mirror = {}; meta.cursor = null; meta.dirty = {}; saveMirror(); }
+  else meta.household = pick;
   saveMeta();
-  if (meta.household) startPolling();
+  if (meta.household) { await reconcile(); startPolling(); }
   onStatus();
 }
-export async function createHousehold(name, currentValues) {
-  meta.household = await api('/rest/v1/rpc/create_household', { method: 'POST', body: { p_name: name } });
-  meta.cursor = null;
-  markAllDirty(currentValues); // för över telefonens nuvarande data
-  saveMeta();
-  await syncNow();
-  startPolling();
-}
-export async function joinHousehold(code) {
-  meta.household = await api('/rest/v1/rpc/join_household', { method: 'POST', body: { p_code: code } });
-  // Telefonens data ersätts med hushållets (en säkerhetskopia kan importeras efteråt)
+export async function createHousehold(name) {
+  const h = await api('/rest/v1/rpc/create_household', { method: 'POST', body: { p_name: name } });
+  meta.household = h; meta.households = [...(meta.households || []), h];
   meta.cursor = null; meta.dirty = {}; mirror = {};
   saveMeta(); saveMirror();
-  await syncNow(true);
+  await reconcile(); // för över telefonens data
   startPolling();
+  onStatus();
+}
+// Gå med i ett annat hushåll: telefonens data slås ihop med hushållets (inget raderas).
+// Ett tidigare hushåll som bara var ditt eget lämnas efter sammanslagningen.
+export async function joinHousehold(code) {
+  const prev = meta.household;
+  const h = await api('/rest/v1/rpc/join_household', { method: 'POST', body: { p_code: code } });
+  meta.household = h; meta.cursor = null; meta.dirty = {}; mirror = {};
+  saveMeta(); saveMirror();
+  await reconcile();
+  if (prev && prev.id !== h.id) await mergeHousehold(prev.id).catch(() => {});
+  startPolling();
+  onStatus();
+}
+
+// Hämta alla dokument i ett hushåll
+async function fetchAllDocs(hh) {
+  const out = [];
+  let since = null;
+  for (;;) {
+    const rows = await api(`/rest/v1/docs?select=key,data,deleted,updated_at&household_id=eq.${hh}` +
+      (since ? `&updated_at=gt.${encodeURIComponent(since)}` : '') + '&order=updated_at.asc&limit=500');
+    out.push(...rows);
+    if (rows.length < 500) break;
+    since = rows[rows.length - 1].updated_at;
+  }
+  return out;
+}
+
+const EMPTY = { recipes: [], plan: { weeks: {} }, shop: { status: {}, extras: [] } };
+
+// Full avstämning åt båda håll: unionen av telefonens och molnets data.
+// Samma recept på båda sidor: senaste ändring (updatedAt) vinner. Något som aldrig synkats raderas inte.
+export async function reconcile() {
+  try { await doReconcile(); lastError = ''; onStatus(); }
+  catch (e) { lastError = e.message || String(e); onStatus(); throw e; }
+}
+async function doReconcile() {
+  if (!meta.household || !meta.session || !local) return;
+  if (running) await running.catch(() => {});
+  const known = mirror; // det som senast var synkat
+  const rows = await fetchAllDocs(meta.household.id);
+  const next = {};
+  let cursor = null;
+  for (const r of rows) { next[r.key] = { data: r.data, deleted: r.deleted }; if (!cursor || r.updated_at > cursor) cursor = r.updated_at; }
+  // lokala raderingar som inte skickats än
+  for (const k of Object.keys(meta.dirty)) if (known[k]?.deleted) next[k] = { data: null, deleted: true };
+  for (const f of FAMILIES) {
+    const docs = toDocs(f, await local.get(f, EMPTY[f]));
+    for (const [k, data] of Object.entries(docs)) {
+      const remote = next[k];
+      const take = () => { next[k] = { data, deleted: false }; meta.dirty[k] = true; };
+      if (!remote) { take(); continue; }
+      if (remote.deleted) { if (!known[k]) take(); continue; } // raderat på annan enhet; behåll bara det som aldrig synkats
+      if (JSON.stringify(remote.data) === JSON.stringify(data)) { delete meta.dirty[k]; continue; }
+      if (meta.dirty[k]) { take(); continue; } // egen osänd ändring
+      if (f === 'recipes' && (data?.updatedAt || 0) > (remote.data?.updatedAt || 0)) { take(); continue; }
+      if (f === 'plan' && !known[k] && Array.isArray(remote.data) && Array.isArray(data)) {
+        const merged = remote.data.map((day, i) => {
+          const have = new Set((day || []).map((m) => JSON.stringify(m)));
+          return [...(day || []), ...((data[i] || []).filter((m) => !have.has(JSON.stringify(m))))];
+        });
+        next[k] = { data: merged, deleted: false }; meta.dirty[k] = true;
+      }
+    }
+  }
+  mirror = next; meta.cursor = cursor;
+  saveMirror(); saveMeta();
+  await syncNow(); // skicka upp det som saknas i molnet
+  for (const f of FAMILIES) await local.set(f, fromMirror(f));
+  onRemote([...FAMILIES]);
+  onStatus();
+}
+
+// Slå ihop ett annat hushåll (som kontot också är med i) in i det nuvarande, och lämna det sedan
+export async function mergeHousehold(otherId) {
+  if (!meta.household || otherId === meta.household.id) return;
+  const rows = await fetchAllDocs(otherId);
+  for (const r of rows) {
+    if (r.deleted) continue;
+    const cur = mirror[r.key];
+    const newer = familyOf(r.key) === 'recipes' && cur && !cur.deleted && (r.data?.updatedAt || 0) > (cur.data?.updatedAt || 0);
+    if (!cur || cur.deleted || newer) { mirror[r.key] = { data: r.data, deleted: false }; meta.dirty[r.key] = true; }
+  }
+  saveMirror(); saveMeta();
+  await syncNow();
+  for (const f of FAMILIES) await local.set(f, fromMirror(f));
+  onRemote([...FAMILIES]);
+  await api(`/rest/v1/members?household_id=eq.${otherId}&user_id=eq.${currentUserId()}`, { method: 'DELETE' });
+  meta.households = (meta.households || []).filter((h) => h.id !== otherId);
+  saveMeta(); onStatus();
+}
+export async function mergeAllHouseholds() {
+  for (const h of [...(meta.households || [])]) if (h.id !== meta.household?.id) await mergeHousehold(h.id);
 }
 
 // Lämna hushållet: telefonens data finns kvar och appen fortsätter lokalt
@@ -262,6 +349,8 @@ export function syncState() {
     email: meta.session?.email || '',
     household: meta.household || null,
     pending: Object.keys(meta.dirty).length,
+    households: meta.households?.length || (meta.household ? 1 : 0),
+    cloudRecipes: Object.entries(mirror).filter(([k, d]) => k.startsWith('recipe:') && !d.deleted && !meta.dirty[k]).length,
     lastSync: meta.lastSync || null,
     error: lastError,
     online: navigator.onLine !== false,
@@ -273,12 +362,8 @@ export function initSync({ localStore, onRemoteChange, onStatusChange }) {
   onRemote = onRemoteChange || onRemote;
   onStatus = onStatusChange || onStatus;
   if (!syncConfigured || !meta.session) return;
-  if (meta.household) {
-    startPolling();
-    syncNow().catch(() => {});
-  } else {
-    loadHousehold().catch(() => {});
-  }
+  // Vid start: full avstämning åt båda håll (skapar hushåll om kontot saknar ett)
+  loadHousehold().catch((e) => { lastError = e.message || String(e); onStatus(); if (meta.household) startPolling(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncNow().catch(() => {});
   });
