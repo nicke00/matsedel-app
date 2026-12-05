@@ -1,5 +1,5 @@
 // Service worker: gör appen användbar offline (cache-first för appens egna filer).
-const CACHE = 'matsedel-v7';
+const CACHE = 'matsedel-v8';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'storage.js', 'ingredients.js', 'importer.js', 'nutrition.js', 'sync.js', 'config.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

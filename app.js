@@ -12,7 +12,8 @@ const state = {
   tab: 'recipes',
   query: '',
   recipes: [],
-  plan: { days: [[], [], [], [], [], [], []] }, // per dag: [{ id, recipeId, servings }]
+  plan: { weeks: {} }, // weeks['2026-W49'] = 7 dagar, per dag: [{ id, recipeId, servings }]
+  weekOffset: 0,       // vilken vecka som visas, relativt innevarande
   shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
   settings: { proxy: '' },
 };
@@ -32,7 +33,9 @@ const ICON = {
 // ---------- Lagring ----------
 async function load() {
   state.recipes = await storage.get('recipes', []);
-  state.plan = await storage.get('plan', state.plan);
+  state.plan = await storage.get('plan', { weeks: {} });
+  if (state.plan.days) state.plan = { weeks: { [weekKey(0)]: state.plan.days } }; // gammalt format: en vecka
+  state.plan.weeks ||= {};
   state.shop = await storage.get('shop', state.shop);
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
@@ -121,15 +124,37 @@ function render() {
   updateBadge();
 }
 
+// ---------- Bas/tillbehör ----------
+// gram per portion (okokt för ris/pasta m.m.) och sorter som ingrediensnamn
+const BASES = {
+  potatis: { label: 'Potatis', g: 200, kinds: { vanlig: 'potatis' } },
+  potatismos: { label: 'Potatismos', g: 200, kinds: { vanlig: 'potatis (till mos)' } },
+  ris: { label: 'Ris', g: 75, kinds: { vanligt: 'ris', fullkorn: 'fullkornsris', basmati: 'basmatiris', jasmin: 'jasminris' } },
+  pasta: { label: 'Pasta', g: 80, kinds: { vanlig: 'pasta', fullkorn: 'fullkornspasta' } },
+  couscous: { label: 'Couscous', g: 70, kinds: { vanlig: 'couscous', fullkorn: 'fullkornscouscous' } },
+  bulgur: { label: 'Bulgur', g: 70, kinds: { vanlig: 'bulgur' } },
+  nudlar: { label: 'Nudlar', g: 75, kinds: { ägg: 'äggnudlar', ris: 'risnudlar' } },
+  bröd: { label: 'Bröd', g: 60, kinds: { vanligt: 'bröd', fullkorn: 'fullkornsbröd' } },
+};
+function baseIngredient(r, servings) {
+  const b = r.base && BASES[r.base.type];
+  if (!b) return null;
+  const name = b.kinds[r.base.kind] || Object.values(b.kinds)[0];
+  return { amount: b.g * servings, unit: 'g', name };
+}
+const baseName = (r) => { const i = baseIngredient(r, 1); return i ? i.name.replace(' (till mos)', 'smos') : ''; };
+// Receptet inklusive bas, för kcal och inköp
+const withBase = (r) => { const b = baseIngredient(r, r.servings || 1); return b ? { ...r, ingredients: [...r.ingredients, b] } : r; };
+
 // ---------- Recept ----------
 // Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
 function nutriShort(r) {
-  const e = estimateKcal(r);
+  const e = estimateKcal(withBase(r));
   return e ? ` · ≈${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
 }
 
 function plannedDays(recipeId) {
-  return state.plan.days.map((d, i) => (d.some((m) => m.recipeId === recipeId) ? i : -1)).filter((i) => i >= 0);
+  return days().map((d, i) => (d.some((m) => m.recipeId === recipeId) ? i : -1)).filter((i) => i >= 0);
 }
 
 function renderRecipes(view) {
@@ -236,7 +261,8 @@ function openRecipe(id) {
   openSheet(`
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
-    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Saknar värden för (räknas inte med): ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
+    ${r.base ? `<p class="hint" style="margin-top:-6px">Serveras med <b>${esc(baseName(r))}</b> (${BASES[r.base.type].g} g per portion)</p>` : ''}
+    ${(() => { const e = estimateKcal(withBase(r)); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.${e.missing.length ? ` Saknar värden för (räknas inte med): ${esc(e.missing.join(', '))}.` : ''}</p>` : ''; })()}
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
@@ -249,7 +275,7 @@ function openRecipe(id) {
     $('#del', sheet).onclick = async () => {
       if (!(await confirmSheet(`Ta bort "${r.name}"?`, 'Ta bort'))) return openRecipe(id);
       state.recipes = state.recipes.filter((x) => x.id !== id);
-      state.plan.days = state.plan.days.map((d) => d.filter((m) => m.recipeId !== id));
+      for (const k of Object.keys(state.plan.weeks)) state.plan.weeks[k] = state.plan.weeks[k].map((d) => d.filter((m) => m.recipeId !== id));
       await save('recipes'); await save('plan');
       closeSheet(); render(); toast('Receptet togs bort');
     };
@@ -288,6 +314,7 @@ function ingRowHtml(i = { amount: null, unit: '', name: '' }) {
 function openEditor(recipe, isImport = false) {
   const r = recipe || { id: null, name: '', servings: 4, ingredients: [], instructions: '', sourceUrl: '', image: '' };
   const rows = r.ingredients.length ? r.ingredients : [undefined, undefined, undefined];
+  const base = { type: r.base?.type || '', kind: r.base?.kind || '' };
   openSheet(`
     <h2>${r.id ? 'Redigera recept' : isImport ? 'Importerat recept' : 'Nytt recept'}</h2>
     <label class="field">Namn<input id="name" value="${esc(r.name)}" placeholder="T.ex. Lasagne"></label>
@@ -300,12 +327,28 @@ function openEditor(recipe, isImport = false) {
       <button class="btn small primary" id="pasteOk">Lägg till raderna</button>
     </div>
     <p class="hint">Tips: med "Klistra in lista" kan du klistra in flera rader som "2 dl mjölk".</p>
+    <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Serveras med (valfritt)</div>
+    <div class="chips" id="baseType"></div>
+    <div class="chips" id="baseKind" style="margin-top:6px"></div>
+    <div style="height:12px"></div>
     <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
     <label class="field">Länk (valfritt)<input id="sourceUrl" type="url" value="${esc(r.sourceUrl)}"></label>
     <div class="error" id="err" hidden></div>
     <div class="actions"><button class="btn" id="cancel">Avbryt</button><button class="btn primary" id="save">Spara</button></div>
   `, (sheet) => {
     const ings = $('#ings', sheet);
+    // Bas: snabbval som knappar, sort visas bara när det finns flera
+    const drawBase = () => {
+      $('#baseType', sheet).innerHTML = [['', 'Ingen'], ...Object.entries(BASES).map(([k, b]) => [k, b.label])]
+        .map(([k, l]) => `<button type="button" class="chip ${base.type === k ? 'on' : ''}" data-bt="${k}">${l}</button>`).join('');
+      const kinds = base.type ? Object.keys(BASES[base.type].kinds) : [];
+      $('#baseKind', sheet).innerHTML = kinds.length > 1 ? kinds.map((k) => `<button type="button" class="chip small ${base.kind === k ? 'on' : ''}" data-bk="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('') : '';
+      sheet.querySelectorAll('[data-bt]').forEach((b) => (b.onclick = () => {
+        base.type = b.dataset.bt; base.kind = base.type ? Object.keys(BASES[base.type].kinds)[0] : ''; drawBase();
+      }));
+      sheet.querySelectorAll('[data-bk]').forEach((b) => (b.onclick = () => { base.kind = b.dataset.bk; drawBase(); }));
+    };
+    drawBase();
     const bindRemove = () => ings.querySelectorAll('.ing-row').forEach((row) => {
       row.querySelector('button').onclick = () => row.remove();
       const sel = row.querySelector('[data-f=unit]');
@@ -351,6 +394,7 @@ function openEditor(recipe, isImport = false) {
         servings: Math.max(1, parseInt($('#servings', sheet).value, 10) || 4),
         ingredients,
         instructions: $('#instructions', sheet).value.trim(),
+        base: base.type ? { ...base } : null,
         sourceUrl: $('#sourceUrl', sheet).value.trim(),
       };
       if (r.id) {
@@ -379,10 +423,10 @@ function openDayPicker(recipeId) {
         const d = +b.dataset.d;
         if (on.has(d)) {
           on.delete(d);
-          state.plan.days[d] = state.plan.days[d].filter((m) => m.recipeId !== recipeId);
+          days()[d] = days()[d].filter((m) => m.recipeId !== recipeId);
         } else {
           on.add(d);
-          state.plan.days[d].push({ id: uid(), recipeId, servings: r.servings });
+          days()[d].push({ id: uid(), recipeId, servings: r.servings });
         }
         b.classList.toggle('on', on.has(d));
         await save('plan');
@@ -394,28 +438,57 @@ function openDayPicker(recipeId) {
 }
 
 // ---------- Vecka ----------
-function weekDates() {
-  const now = new Date();
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+function mondayOf(offset = 0) {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offset * 7);
+  return d;
+}
+function isoWeek(monday) {
+  const thu = new Date(monday); thu.setDate(monday.getDate() + 3);
+  const jan4 = new Date(thu.getFullYear(), 0, 4, 12);
+  const week = 1 + Math.round(((thu - jan4) / 864e5 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+  return { year: thu.getFullYear(), week };
+}
+function weekKey(offset = 0) {
+  const { year, week } = isoWeek(mondayOf(offset));
+  return `${year}-W${String(week).padStart(2, '0')}`;
+}
+// Dagarna för veckan som visas (eller en annan vecka)
+function days(offset = state.weekOffset) {
+  const k = weekKey(offset);
+  return (state.plan.weeks[k] ||= [[], [], [], [], [], [], []]);
+}
+function weekDates(offset = state.weekOffset) {
+  const monday = mondayOf(offset);
   return DAYS.map((_, i) => { const d = new Date(monday); d.setDate(monday.getDate() + i); return d; });
 }
+const weekLabel = (offset) => offset === 0 ? 'Denna vecka' : offset === 1 ? 'Nästa vecka' : offset === -1 ? 'Förra veckan' : `Vecka ${isoWeek(mondayOf(offset)).week}`;
 
 function renderWeek(view) {
   const dates = weekDates();
-  const todayIdx = (new Date().getDay() + 6) % 7;
-  const count = state.plan.days.reduce((n, d) => n + d.length, 0);
-  view.innerHTML = DAYS.map((day, i) => `
+  const todayIdx = state.weekOffset === 0 ? (new Date().getDay() + 6) % 7 : -1;
+  const count = days().reduce((n, d) => n + d.length, 0);
+  const wk = isoWeek(mondayOf(state.weekOffset)).week;
+  const range = `${dates[0].getDate()}/${dates[0].getMonth() + 1} – ${dates[6].getDate()}/${dates[6].getMonth() + 1}`;
+  view.innerHTML = `
+    <div class="week-nav">
+      <button class="icon-btn" id="prevW" aria-label="Föregående vecka">‹</button>
+      <div class="week-title"><b>${weekLabel(state.weekOffset)}</b><small>v.${wk} · ${range}</small></div>
+      <button class="icon-btn" id="nextW" aria-label="Nästa vecka">›</button>
+    </div>
+    ${state.weekOffset !== 0 ? '<button class="btn small block" id="thisW" style="margin-bottom:10px">Tillbaka till denna vecka</button>' : ''}
+  ` + DAYS.map((day, i) => `
     <div class="day ${i === todayIdx ? 'today' : ''}">
       <div class="day-head">
         <h3>${day}<small>${dates[i].getDate()}/${dates[i].getMonth() + 1}</small></h3>
-        <button class="add-meal" data-add="${i}">+ Lägg till</button>
+        <span class="row">${days()[i].length ? `<button class="add-meal" data-copy="${i}" aria-label="Kopiera dagen">Kopiera</button>` : ''}<button class="add-meal" data-add="${i}">+ Lägg till</button></span>
       </div>
-      ${state.plan.days[i].map((m) => {
+      ${days()[i].map((m) => {
         const r = recipeById(m.recipeId);
         if (!r) return '';
         return `<div class="meal">
-          <span class="name" data-open="${r.id}">${esc(r.name)}</span>
+          <span class="name" data-open="${r.id}">${esc(r.name)}${r.base ? `<small class="with">med ${esc(baseName(r))}</small>` : ''}</span>
           <span class="portions">
             <button class="stepper" data-step="-1" data-day="${i}" data-m="${m.id}" aria-label="Färre portioner">−</button>
             ${m.servings} p
@@ -426,25 +499,57 @@ function renderWeek(view) {
       }).join('')}
     </div>`).join('') + (count ? '<button class="btn block danger" id="clearWeek">Töm veckan</button>' : '');
 
+  $('#prevW', view).onclick = () => { state.weekOffset--; render(); };
+  $('#nextW', view).onclick = () => { state.weekOffset++; render(); };
+  const back = $('#thisW', view); if (back) back.onclick = () => { state.weekOffset = 0; render(); };
+  view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => openCopyDay(+b.dataset.copy)));
   view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openRecipePicker(+b.dataset.add)));
   view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openRecipe(b.dataset.open)));
   view.querySelectorAll('[data-step]').forEach((b) => (b.onclick = async () => {
-    const m = state.plan.days[+b.dataset.day].find((x) => x.id === b.dataset.m);
+    const m = days()[+b.dataset.day].find((x) => x.id === b.dataset.m);
     m.servings = Math.max(1, m.servings + +b.dataset.step);
     await save('plan'); render();
   }));
   view.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
     const d = +b.dataset.day;
-    state.plan.days[d] = state.plan.days[d].filter((x) => x.id !== b.dataset.remove);
+    days()[d] = days()[d].filter((x) => x.id !== b.dataset.remove);
     await save('plan'); render();
   }));
   const clear = $('#clearWeek', view);
   if (clear) clear.onclick = async () => {
     if (!(await confirmSheet('Töm hela veckans matsedel och inköpslistan?', 'Töm'))) return;
-    state.plan.days = [[], [], [], [], [], [], []];
+    state.plan.weeks[weekKey(state.weekOffset)] = [[], [], [], [], [], [], []];
     state.shop = { status: {}, extras: [] };
     await save('plan'); await save('shop'); render();
   };
+}
+
+// Kopiera en dags recept till en annan dag (i valfri vecka)
+function openCopyDay(day) {
+  const from = state.weekOffset;
+  let target = from === 0 ? 1 : 0; // från denna vecka föreslås nästa, annars denna
+  const names = days(from)[day].map((m) => recipeById(m.recipeId)?.name).filter(Boolean);
+  const draw = (sheet) => {
+    $('#tw', sheet).innerHTML = [-1, 0, 1, 2].map((o) => `<button class="day-chip ${o === target ? 'on' : ''}" data-w="${o}">${o === 0 ? 'Denna' : o === 1 ? 'Nästa' : o === -1 ? 'Förra' : 'v.' + isoWeek(mondayOf(o)).week}</button>`).join('');
+    sheet.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { target = +b.dataset.w; draw(sheet); }));
+  };
+  openSheet(`
+    <h2>Kopiera ${DAYS[day].toLowerCase()}</h2>
+    <p class="hint">${esc(names.join(', '))}</p>
+    <div class="section-title"><span>Till vecka</span></div>
+    <div class="day-chips" id="tw" style="grid-template-columns:repeat(4,1fr)"></div>
+    <div class="section-title"><span>Till dag</span></div>
+    <div class="day-chips">${DAYS_SHORT.map((d, i) => `<button class="day-chip" data-d="${i}">${d}</button>`).join('')}</div>
+  `, (sheet) => {
+    draw(sheet);
+    sheet.querySelectorAll('[data-d]').forEach((b) => (b.onclick = async () => {
+      const to = +b.dataset.d;
+      days(target)[to].push(...days(from)[day].map((m) => ({ ...m, id: uid() })));
+      await save('plan');
+      closeSheet(); render();
+      toast(`Kopierat till ${DAYS[to].toLowerCase()} ${weekLabel(target).toLowerCase()}`);
+    }));
+  });
 }
 
 function openRecipePicker(day) {
@@ -460,7 +565,7 @@ function openRecipePicker(day) {
     };
     sheet.querySelectorAll('.picker-item').forEach((b) => (b.onclick = async () => {
       const r = recipeById(b.dataset.id);
-      state.plan.days[day].push({ id: uid(), recipeId: r.id, servings: r.servings });
+      days()[day].push({ id: uid(), recipeId: r.id, servings: r.servings });
       await save('plan'); closeSheet(); render();
     }));
   });
@@ -469,11 +574,13 @@ function openRecipePicker(day) {
 // ---------- Inköp ----------
 function shoppingItems() {
   const items = [];
-  state.plan.days.forEach((d) => d.forEach((m) => {
+  days().forEach((d) => d.forEach((m) => {
     const r = recipeById(m.recipeId);
     if (!r) return;
     const f = m.servings / (r.servings || 1);
     r.ingredients.forEach((i) => items.push({ ...i, amount: i.amount != null ? i.amount * f : null, recipe: r.name }));
+    const b = baseIngredient(r, m.servings);
+    if (b) items.push({ ...b, recipe: r.name });
   }));
   return mergeIngredients(items);
 }
@@ -508,6 +615,7 @@ function renderShop(view) {
     return;
   }
   view.innerHTML = `
+    <p class="hint" style="margin-top:0">${weekLabel(state.weekOffset)} · v.${isoWeek(mondayOf(state.weekOffset)).week}</p>
     <div class="summary">
       <div class="pill buy">${buy.length + extras.filter((e) => !e.have).length} att handla</div>
       <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>

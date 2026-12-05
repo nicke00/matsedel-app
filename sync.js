@@ -25,13 +25,13 @@ const saveMeta = () => localStorage.setItem(META_KEY, JSON.stringify(meta));
 const saveMirror = () => localStorage.setItem(MIRROR_KEY, JSON.stringify(mirror));
 
 // ---------- Mappning mellan appens data och dokument ----------
-// recipes -> recipe:<id>, plan -> plan, shop.status -> shop:<nyckel>, shop.extras -> extra:<id>
+// recipes -> recipe:<id>, plan -> plan:<vecka>, shop.status -> shop:<nyckel>, shop.extras -> extra:<id>
 const FAMILIES = ['recipes', 'plan', 'shop'];
 
 function toDocs(key, value) {
   const out = {};
   if (key === 'recipes') (value || []).forEach((r) => (out['recipe:' + r.id] = r));
-  if (key === 'plan') out.plan = value;
+  if (key === 'plan') Object.entries(value?.weeks || {}).forEach(([w, d]) => { if (d.some((x) => x.length)) out['plan:' + w] = d; });
   if (key === 'shop') {
     Object.entries(value?.status || {}).forEach(([k, s]) => (out['shop:' + k] = { s }));
     (value?.extras || []).forEach((e) => (out['extra:' + e.id] = e));
@@ -39,12 +39,12 @@ function toDocs(key, value) {
   return out;
 }
 const familyOf = (docKey) =>
-  docKey.startsWith('recipe:') ? 'recipes' : docKey === 'plan' ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:')) ? 'shop' : null;
+  docKey.startsWith('recipe:') ? 'recipes' : docKey.startsWith('plan:') ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:')) ? 'shop' : null;
 
 function fromMirror(family) {
   const live = Object.entries(mirror).filter(([k, d]) => familyOf(k) === family && !d.deleted);
   if (family === 'recipes') return live.map(([, d]) => d.data);
-  if (family === 'plan') return live[0]?.[1].data || { days: [[], [], [], [], [], [], []] };
+  if (family === 'plan') return { weeks: Object.fromEntries(live.map(([k, d]) => [k.slice(5), d.data])) };
   const shop = { status: {}, extras: [] };
   live.forEach(([k, d]) => {
     if (k.startsWith('shop:')) shop.status[k.slice(5)] = d.data.s;
