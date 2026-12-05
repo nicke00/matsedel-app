@@ -167,3 +167,6 @@ label.field textarea { min-height: 120px; resize: vertical; }
   max-width: 90vw; box-shadow: 0 4px 16px rgba(0,0,0,.2);
 }
 [hidden] { display: none !important; }
+.nutri { display: flex; gap: 8px; margin: 0 0 4px; }
+.nutri div { flex: 1; background: var(--card); border-radius: 12px; padding: 10px; text-align: center; font-size: 13px; color: var(--muted); }
+.nutri b { display: block; font-size: 20px; color: var(--text); }

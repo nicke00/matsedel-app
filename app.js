@@ -1,6 +1,7 @@
 import { storage } from './storage.js';
 import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
 import { importFromUrl, parseRecipeFromHtml } from './importer.js';
+import { estimateKcal } from './nutrition.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -119,6 +120,12 @@ function render() {
 }
 
 // ---------- Recept ----------
+// Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
+function nutriShort(r) {
+  const e = estimateKcal(r);
+  return e ? ` · ≈${e.perPortion} kcal · ${e.proteinPerPortion} g protein` : '';
+}
+
 function plannedDays(recipeId) {
   return state.plan.days.map((d, i) => (d.some((m) => m.recipeId === recipeId) ? i : -1)).filter((i) => i >= 0);
 }
@@ -137,7 +144,7 @@ function renderRecipes(view) {
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : '🍲'}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
-          <p>${r.servings} portioner · ${r.ingredients.length} ingredienser</p>
+          <p>${r.servings} portioner${nutriShort(r)}</p>
           ${days.length ? `<div class="days-mini">${days.map((d) => `<span>${DAYS_SHORT[d]}</span>`).join('')}</div>` : ''}
         </div>
         <button class="btn small" data-plan="${r.id}">Planera</button>
@@ -227,6 +234,7 @@ function openRecipe(id) {
   openSheet(`
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
+    ${(() => { const e = estimateKcal(r); return e ? `<div class="nutri"><div><b>≈${e.perPortion}</b> kcal/portion</div><div><b>${e.proteinPerPortion} g</b> protein/portion</div></div><p class="hint">Hela receptet: ≈${e.total} kcal och ${e.proteinTotal} g protein. Ungefärlig uppskattning.</p>` : ''; })()}
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
