@@ -89,6 +89,20 @@ function imageUrl(img) {
   return img.url || '';
 }
 
+// Reserv: schema.org som microdata (itemprop-attribut) i stället för JSON-LD
+function microdataRecipe(doc) {
+  const root = doc.querySelector('[itemtype*="schema.org/Recipe"]');
+  if (!root) return null;
+  const all = (p) => [...root.querySelectorAll(`[itemprop="${p}"]`)].map((e) => e.getAttribute('content') || e.textContent);
+  return {
+    name: all('name')[0],
+    recipeYield: all('recipeYield')[0],
+    recipeIngredient: all('recipeIngredient').length ? all('recipeIngredient') : all('ingredients'),
+    recipeInstructions: all('recipeInstructions'),
+    image: root.querySelector('[itemprop="image"]')?.getAttribute('src') || '',
+  };
+}
+
 export function parseRecipeFromHtml(html, sourceUrl = '') {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   let recipe = null;
@@ -98,6 +112,7 @@ export function parseRecipeFromHtml(html, sourceUrl = '') {
       if (recipe) break;
     } catch { /* ogiltig JSON, prova nästa */ }
   }
+  if (!recipe) recipe = microdataRecipe(doc);
   if (!recipe) throw new Error('Hittade inget receptdata (schema.org) på sidan');
   const ingredients = (recipe.recipeIngredient || recipe.ingredients || [])
     .map((l) => parseIngredientLine(decode(l)))
