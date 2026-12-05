@@ -128,7 +128,8 @@ export function mergeIngredients(items, resolve = () => null) {
     if (!it.name) continue;
     const info = resolve(it.name);
     const nk = info ? info.key : normName(it.name);
-    if (!byName.has(nk)) byName.set(nk, { info, name: info ? info.display : it.name.trim(), rows: [] });
+    // visa användarens eget namn (första förekomsten), aldrig ett annat varunamn
+    if (!byName.has(nk)) byName.set(nk, { info, name: it.name.trim(), rows: [] });
     byName.get(nk).rows.push(it);
   }
   const out = [];

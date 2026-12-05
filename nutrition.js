@@ -199,6 +199,7 @@ function lookupEntry(name) {
         let best = null, bestD = 9;
         for (const e of single) {
           const max = e[0].length >= 7 ? 2 : 1;
+          if (e[0][0] !== w[0]) continue; // stavfel tillåts inte i första bokstaven (lökpulver ≠ bakpulver)
           const d = editDistance(w, e[0], max);
           if (d <= max && d < bestD) { best = e; bestD = d; }
         }
@@ -231,8 +232,28 @@ const ALIAS_N = Object.fromEntries(Object.entries(SHOP_ALIAS).map(([k, v]) => [n
 // normaliserat nyckelord -> originalstavning (med accenter) för visning
 const PRETTY = {};
 for (const keys of Object.keys(TABLE)) for (const k of keys.split('|')) PRETTY[norm(k)] ||= k;
+// Strängare matchning för inköpslistan: bara hela ord/fraser, böjningar och små stavfel.
+// Aldrig delord ("lökpulver" ska inte bli "bakpulver"). Hellre en egen rad än fel ihopslagning.
+const shopMemo = new Map();
+function shopEntry(name) {
+  const n = norm(name || '');
+  if (shopMemo.has(n)) return shopMemo.get(n);
+  const padded = ' ' + n + ' ';
+  let hit = ENTRIES.find(([k]) => padded.includes(' ' + k + ' ')) || null;
+  if (!hit) {
+    const words = n.split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length);
+    for (const w of words) {
+      const stem = w.replace(/(arna|orna|erna|en|et|na|ar|or|er)$/, '');
+      hit = ENTRIES.find(([k]) => k === w || k === stem || (ALIAS_N[w] && k === norm(ALIAS_N[w]))) || null;
+      if (!hit && w.length >= 5) hit = ENTRIES.find(([k]) => !k.includes(' ') && k.length >= 5 && k.slice(0, 2) === w.slice(0, 2) && editDistance(w, k, 1) <= 1) || null;
+      if (hit) break;
+    }
+  }
+  shopMemo.set(n, hit);
+  return hit;
+}
 export function shopInfo(name) {
-  const e = lookupEntry(name);
+  const e = shopEntry(name);
   if (!e) return null;
   const display = ALIAS_N[e[0]] || PRETTY[e[0]] || e[0];
   const target = lookupEntry(display) || e; // värden för varan vi slår ihop till
