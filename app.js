@@ -605,10 +605,13 @@ function openEditor(recipe, isImport = false) {
 function openDayPicker(recipeId) {
   const r = recipeById(recipeId);
   const on = new Set(plannedDays(recipeId));
+  // andra rätter som redan ligger på dagarna i veckan
+  const others = days().map((d) => d.filter((m) => m.recipeId !== recipeId).map((m) => recipeById(m.recipeId)?.name).filter(Boolean));
   openSheet(`
     <h2>Vilka dagar?</h2>
     <p class="hint">${esc(r.name)} · tryck på dagarna du vill laga den</p>
-    <div class="day-chips">${DAYS_SHORT.map((d, i) => `<button class="day-chip ${on.has(i) ? 'on' : ''}" data-d="${i}">${d}</button>`).join('')}</div>
+    <div class="day-chips">${DAYS_SHORT.map((d, i) => `<button class="day-chip ${on.has(i) ? 'on' : ''}" data-d="${i}">${d}${others[i].length ? `<i aria-label="har redan en rätt" style="display:block;width:5px;height:5px;border-radius:50%;background:var(--orange);margin:3px auto -8px"></i>` : ''}</button>`).join('')}</div>
+    ${others.some((o) => o.length) ? `<p class="hint" style="margin-top:10px"><i style="display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--orange);vertical-align:middle;margin-right:6px"></i>Redan planerat: ${others.map((o, i) => (o.length ? `<b>${DAYS_SHORT[i]}</b> ${esc(o.join(', '))}` : '')).filter(Boolean).join(' · ')}</p>` : ''}
     <div class="actions"><button class="btn primary" id="done">Klar</button></div>
   `, (sheet) => {
     sheet.querySelectorAll('.day-chip').forEach((b) => {
