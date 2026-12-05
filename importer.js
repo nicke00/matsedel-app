@@ -3,6 +3,7 @@
 // en gratis CORS-proxy. Egen proxy (t.ex. Cloudflare Worker, gratisnivå) kan anges i inställningarna.
 
 import { parseIngredientLine } from './ingredients.js';
+import { splitIngredientName } from './tidy.js';
 import { SUPABASE_URL } from './config.js';
 
 const PUBLIC_PROXIES = [
@@ -117,7 +118,8 @@ export function parseRecipeFromHtml(html, sourceUrl = '') {
   if (!recipe) throw new Error('Hittade inget receptdata (schema.org) på sidan');
   const ingredients = (recipe.recipeIngredient || recipe.ingredients || [])
     .map((l) => parseIngredientLine(decode(l)))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(cleanIngredient);
   return {
     name: decode(recipe.name) || 'Importerat recept',
     servings: parseYield(recipe.recipeYield),
@@ -156,4 +158,12 @@ export async function importFromUrl(url, customProxy) {
     catch (e) { throw firstErr && !/404|Failed to fetch|NetworkError|Load failed/i.test(firstErr.message) ? firstErr : e; }
   }
   return parseRecipeFromHtml(html, url);
+}
+
+// Städa importerade ingrediensnamn: "falukorv, nerdelat" -> namn "Falukorv", anteckning "nerdelat".
+// Rader med flera varor (serveringsförslag) lämnas som de är.
+function cleanIngredient(i) {
+  const c = splitIngredientName(i.name, i.amount);
+  if (c.items) return { ...i, name: c.items.length ? i.name.replace(/\s+,/g, ',').trim() : i.name };
+  return c.note ? { ...i, name: c.name, note: c.note } : { ...i, name: c.name };
 }

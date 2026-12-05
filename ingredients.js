@@ -87,7 +87,7 @@ export function formatAmount(n) {
 }
 
 export function formatIngredient(i) {
-  return [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' ');
+  return [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' ') + (i.note ? ', ' + i.note : '');
 }
 
 function normName(n) {
@@ -141,7 +141,7 @@ export function mergeIngredients(items, resolve = () => null) {
       const grams = rows.map((r) => (r.amount == null ? 0 : toGrams(r, resolve(r.name) || info)));
       if (grams.every((g) => g != null)) {
         const { amount, unit } = bestUnit('mass', grams.reduce((a, b) => a + b, 0));
-        out.push({ key: nk + '|mass', name, amount, unit, recipes: recipesOf(rows), src: rows });
+        out.push({ key: nk + '|mass', name, amount, unit, recipes: recipesOf(rows), src: rows, optional: rows.every((r) => r.optional) });
         continue;
       }
     }
@@ -164,7 +164,7 @@ export function mergeIngredients(items, resolve = () => null) {
       let unit = g.unit;
       if (g.hasAmount && (g.fam === 'mass' || g.fam === 'vol')) ({ amount, unit } = bestUnit(g.fam, g.base));
       else if (g.hasAmount) amount = Math.ceil(amount * 2 - 0.01) / 2; // styck m.m.: avrunda uppåt till halva
-      out.push({ key: nk + '|' + g.fam, name, amount, unit, recipes: recipesOf(g.rows), src: g.rows });
+      out.push({ key: nk + '|' + g.fam, name, amount, unit, recipes: recipesOf(g.rows), src: g.rows, optional: g.rows.every((r) => r.optional) });
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'sv'));

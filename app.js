@@ -9,7 +9,7 @@ import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
-import { tidyInstructions, tidyIngredientName } from './tidy.js';
+import { tidyInstructions, tidyIngredientName, splitIngredientName, shopName } from './tidy.js';
 import { usernameProblem, recipeProblem, commentProblem, RULES } from './moderation.js';
 // Bara egna recept får publiceras: inte importerade från webben eller delade/kopierade från andra
 const canPublish = (r) => !r.shared;
@@ -796,7 +796,12 @@ function shoppingItems() {
     const f = m.servings / (r.servings || 1);
     r.ingredients.forEach((i) => {
       const sw = findSwap(week, r.id, i.name);
-      items.push({ ...i, name: sw ? sw.to : i.name, amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), swapped: !!sw });
+      const split = sw ? null : splitIngredientName(i.name, i.amount);
+      if (split?.items) { // flera varor utan mängd, t.ex. serveringsförslag: egna valfria rader
+        split.items.forEach((n) => items.push({ name: n, amount: null, unit: '', recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), optional: true }));
+        return;
+      }
+      items.push({ ...i, name: sw ? sw.to : shopName(i.name), amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), swapped: !!sw });
     });
     const b = baseIngredient(r, m.servings);
     if (b) items.push({ ...b, recipe: r.name });
@@ -815,7 +820,7 @@ function bindSpan(view) {
 }
 
 function updateBadge() {
-  const n = shoppingItems().filter((i) => statusOf(i.key) === 'buy').length + weekExtras().filter((e) => !e.have).length;
+  const n = shoppingItems().filter((i) => !i.optional && statusOf(i.key) === 'buy').length + weekExtras().filter((e) => !e.have).length;
   const b = $('#shopBadge');
   b.textContent = n; b.hidden = !n;
 }
@@ -846,10 +851,11 @@ function renderShop(view) {
     ${weekNavHtml()}${spanHtml()}
     ${state.shopSpan > 1 ? `<p class="hint" style="margin-top:-4px">Sammanlagt v.${isoWeek(mondayOf(state.weekOffset)).week}–${isoWeek(mondayOf(state.weekOffset + state.shopSpan - 1)).week}</p>` : ''}
     <div class="summary">
-      <div class="pill buy">${buy.length + extras.filter((e) => !e.have).length} att handla</div>
+      <div class="pill buy">${buy.filter((i) => !i.optional).length + extras.filter((e) => !e.have).length} att handla</div>
       <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>
     </div>
-    ${buy.length ? `<div class="section-title"><span>Att handla</span></div><div class="card">${buy.map(shopRow).join('')}</div>` : ''}
+    ${buy.some((i) => !i.optional) ? `<div class="section-title"><span>Att handla</span></div><div class="card">${buy.filter((i) => !i.optional).map(shopRow).join('')}</div>` : ''}
+    ${buy.some((i) => i.optional) ? `<div class="section-title"><span>Tillbehör (valfritt)</span></div><div class="card" style="opacity:.75">${buy.filter((i) => i.optional).map(shopRow).join('')}</div>` : ''}
     ${extras.length ? `<div class="section-title"><span>Övrigt</span></div><div class="card">${extras.map((e) => `
       <div class="shop-row ${e.have ? 'have' : 'buy'}">
         <div class="txt"><b>${esc(e.name)}</b></div>
@@ -965,7 +971,7 @@ function bindExtra(view) {
 export function shoppingListText() {
   const lines = shoppingItems()
     .filter((i) => statusOf(i.key) === 'buy')
-    .map((i) => [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' '));
+    .map((i) => [formatAmount(i.amount), i.unit, i.name].filter(Boolean).join(' ') + (i.optional ? ' (valfritt)' : ''));
   weekExtras().filter((e) => !e.have).forEach((e) => lines.push(e.name));
   return lines.join('\n');
 }

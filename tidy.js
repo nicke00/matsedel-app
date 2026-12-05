@@ -39,3 +39,39 @@ export function tidyInstructions(text) {
     return `${++n}. ${t}`;
   }).filter(Boolean).join('\n').trim();
 }
+
+// ---------- Varunamn: städa bort kommentarer och tillagningsanvisningar ----------
+// Text efter komma/inom parentes som bara beskriver hur varan ska förberedas eller användas.
+const PREP_WORD = /^(ner|ned|upp|fin|grov)?(delad|delat|delade|skuren|skuret|skurna|hackad|hackat|hackade|skivad|skivat|skivade|tärnad|tärnat|tärnade|strimlad|strimlat|strimlade|riven|rivet|rivna|pressad|pressade|krossad|krossade|skalad|skalade|urkärnad|urkärnade|rensad|rensade|mosad|mixad|smält|smälta|kokt|kokta|stekt|stekta|rumsvarm|rumsvarmt|rumstempererad|kall|kallt|mjuk|mjukt|valfritt|valfri|benfri|skinnfri)$/i;
+const PREP_PHRASE = /^(i (bitar|skivor|tärningar|klyftor|strimlor)|till (servering|garnering|stekning|pensling)|att (servera|smaka|steka|pensla)|efter smak|för servering|gärna|om (du|man|så)|ev\b|t\.?\s?ex|ca\b|cirka|några|lite|en skvätt|droppar?|ungefär|eller\b|skinn|delad|delade)/i;
+const isPrep = (p) => PREP_WORD.test(p) || PREP_PHRASE.test(p);
+const LEAD_ADJ = /^(fin|grov)?(hackad|hackade|riven|rivna|skivad|skivade|tärnad|tärnade|strimlad|strimlade|pressad|stekt|stekta|färsk|färska|fryst|frysta)\s+/i;
+const sentence = (s) => { const t = squeeze(s).toLocaleLowerCase('sv-SE'); return t ? cap(t) : ''; };
+
+// Delar upp en ingrediensrad i { name, note, items }:
+//  name  – själva varan ("Falukorv" av "falukorv, nerdelat")
+//  note  – det som togs bort (parenteser, "några droppar…", "eller …")
+//  items – flera varor på samma rad utan mängd ("bröd, stekt bacon, finhackad persilja"), annars null
+export function splitIngredientName(raw, amount = null) {
+  let s = squeeze(String(raw || '')).replace(/\s+,/g, ',');
+  const notes = [];
+  s = s.replace(/\(([^)]*)\)/g, (_, x) => { if (x.trim()) notes.push(x.trim()); return ' '; });
+  s = s.replace(/\(.*$/, '');
+  const orIdx = s.search(/\s(eller)\s/i);
+  if (orIdx > 0) { notes.push(s.slice(orIdx).trim()); s = s.slice(0, orIdx); }
+  const parts = s.split(',').map(squeeze).filter(Boolean);
+  if (!parts.length) return { name: sentence(raw), note: '', items: null };
+  const rest = parts.slice(1);
+  const restIsPrep = rest.every(isPrep);
+  if (rest.length && !restIsPrep && amount == null) {
+    const items = parts.map((p) => sentence(p.replace(LEAD_ADJ, ''))).filter(Boolean);
+    return { name: sentence(parts[0]), note: notes.join('; '), items: items.length > 1 ? items : null };
+  }
+  notes.unshift(...rest);
+  return { name: sentence(parts[0]), note: notes.join(', '), items: null };
+}
+
+// Visningsnamn i inköpslistan: bara varan, utan tillagningsord i början
+export function shopName(raw) {
+  return sentence(splitIngredientName(raw, 1).name.replace(LEAD_ADJ, '')) || sentence(raw);
+}
