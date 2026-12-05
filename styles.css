@@ -181,3 +181,6 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .chip.small { height: 32px; padding: 0 12px; font-size: 13px; }
 .chip.on { background: var(--green); border-color: var(--green); color: #fff; }
 .meal .name small.with { display: block; font-weight: 500; color: var(--muted); font-size: 13px; }
+.hero { height: 180px; margin: -2px -16px 12px; background: var(--green-soft) center/cover; border-radius: 14px 14px 0 0; }
+.img-row { display: flex; gap: 12px; align-items: center; }
+.img-row .thumb { width: 64px; height: 64px; border-radius: 12px; background: var(--green-soft) center/cover; flex: none; display: grid; place-items: center; font-size: 28px; }

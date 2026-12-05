@@ -4,6 +4,7 @@ import { importFromUrl, parseRecipeFromHtml } from './importer.js';
 import { estimateKcal } from './nutrition.js';
 import { localAdapter } from './storage.js';
 import * as sync from './sync.js';
+import { findImage, iconFor, shrink } from './images.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -13,7 +14,8 @@ const state = {
   query: '',
   recipes: [],
   plan: { weeks: {} }, // weeks['2026-W49'] = 7 dagar, per dag: [{ id, recipeId, servings }]
-  weekOffset: 0,       // vilken vecka som visas, relativt innevarande
+  weekOffset: 0,
+  cat: 'alla',         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
   shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
   settings: { proxy: '' },
 };
@@ -146,6 +148,31 @@ const baseName = (r) => { const i = baseIngredient(r, 1); return i ? i.name.repl
 // Receptet inklusive bas, för kcal och inköp
 const withBase = (r) => { const b = baseIngredient(r, r.servings || 1); return b ? { ...r, ingredients: [...r.ingredients, b] } : r; };
 
+// Hämta bild automatiskt för recept utan bild (en gång per recept, i bakgrunden)
+const imageQueue = [];
+let imageBusy = false;
+function autoImage(id) {
+  const r = recipeById(id);
+  if (!r || r.image || r.imageTried || imageQueue.includes(id)) return;
+  imageQueue.push(id);
+  runImageQueue();
+}
+async function runImageQueue() {
+  if (imageBusy || !navigator.onLine) return;
+  imageBusy = true;
+  while (imageQueue.length) {
+    const r = recipeById(imageQueue.shift());
+    if (!r || r.image || r.imageTried) continue;
+    const hit = await findImage(r);
+    const cur = recipeById(r.id);
+    if (!cur) continue;
+    Object.assign(cur, hit || {}, { imageTried: true });
+    await save('recipes');
+    if (hit && state.tab === 'recipes' && $('#sheet').hidden) render();
+  }
+  imageBusy = false;
+}
+
 // ---------- Recept ----------
 // Uppskattad kcal och protein per portion (null om för få ingredienser känns igen)
 function nutriShort(r) {
@@ -159,16 +186,20 @@ function plannedDays(recipeId) {
 
 function renderRecipes(view) {
   const q = state.query.toLowerCase();
+  const isImported = (r) => !!r.sourceUrl;
   const list = state.recipes
+    .filter((r) => state.cat === 'alla' || (state.cat === 'hamtade') === isImported(r))
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)))
     .sort((a, b) => a.name.localeCompare(b.name, 'sv'));
 
   view.innerHTML = `
     <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
+    <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade recept']]
+      .map(([k, l]) => `<button class="chip small ${state.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
     ${list.length ? list.map((r) => {
       const days = plannedDays(r.id);
       return `<div class="card recipe-item" data-id="${r.id}">
-        <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : '🍲'}</div>
+        <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
           <p>${r.servings} portioner${nutriShort(r)}</p>
@@ -178,6 +209,7 @@ function renderRecipes(view) {
       </div>`;
     }).join('') : `<div class="empty"><div class="big">📖</div><p>${q ? 'Inga recept matchar sökningen.' : 'Inga recept än. Lägg till ditt första!'}</p></div>`}
   `;
+  view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { state.cat = b.dataset.cat; renderRecipes(view); }));
   const search = $('.search', view);
   search.oninput = () => {
     state.query = search.value;
@@ -259,6 +291,7 @@ function openRecipe(id) {
   if (!r) return;
   const days = plannedDays(id);
   openSheet(`
+    ${r.image ? `<div class="hero" style="background-image:url('${esc(r.image)}')"></div>` : ''}
     <div class="sheet-head"><h2>${esc(r.name)}</h2></div>
     <p class="hint">${r.servings} portioner${days.length ? ' · Planerad: ' + days.map((d) => DAYS[d]).join(', ') : ''}</p>
     ${r.base ? `<p class="hint" style="margin-top:-6px">Serveras med <b>${esc(baseName(r))}</b> (${BASES[r.base.type].g} g per portion)</p>` : ''}
@@ -267,6 +300,7 @@ function openRecipe(id) {
     <div class="section-title"><span>Ingredienser</span></div>
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
     ${r.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(r.instructions)}</div>` : ''}
+    ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
     ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
     <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="edit">Redigera</button></div>
   `, (sheet) => {
@@ -332,6 +366,12 @@ function openEditor(recipe, isImport = false) {
     <div class="chips" id="baseKind" style="margin-top:6px"></div>
     <div style="height:12px"></div>
     <label class="field">Gör så här<textarea id="instructions" placeholder="Steg för steg…">${esc(r.instructions)}</textarea></label>
+    <div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Bild</div>
+    <div class="img-row"><div class="thumb" id="imgPrev"></div>
+      <div class="chips"><button type="button" class="chip small" id="imgFind">Hitta bild</button>
+      <label class="chip small" style="display:inline-flex;align-items:center">Egen bild<input type="file" accept="image/*" id="imgFile" hidden></label>
+      <button type="button" class="chip small" id="imgDel">Ta bort</button></div></div>
+    <div style="height:12px"></div>
     <label class="field">Länk (valfritt)<input id="sourceUrl" type="url" value="${esc(r.sourceUrl)}"></label>
     <div class="error" id="err" hidden></div>
     <div class="actions"><button class="btn" id="cancel">Avbryt</button><button class="btn primary" id="save">Spara</button></div>
@@ -349,6 +389,27 @@ function openEditor(recipe, isImport = false) {
       sheet.querySelectorAll('[data-bk]').forEach((b) => (b.onclick = () => { base.kind = b.dataset.bk; drawBase(); }));
     };
     drawBase();
+    // Bild: förhandsvisning, sök, egen bild, ta bort
+    const img = { image: r.image || '', imageCredit: r.imageCredit || null, imageTried: !!r.imageTried };
+    const drawImg = () => {
+      const p = $('#imgPrev', sheet);
+      p.style.backgroundImage = img.image ? `url('${img.image}')` : '';
+      p.textContent = img.image ? '' : iconFor({ name: $('#name', sheet).value, ingredients: [] });
+    };
+    drawImg();
+    $('#imgFind', sheet).onclick = async (e) => {
+      const name = $('#name', sheet).value.trim();
+      if (!name) return toast('Skriv receptets namn först');
+      e.target.textContent = 'Söker…';
+      const hit = await findImage({ name, ingredients: [] });
+      e.target.textContent = 'Hitta bild';
+      if (hit) { Object.assign(img, hit, { imageTried: true }); drawImg(); } else toast('Hittade ingen passande bild');
+    };
+    $('#imgFile', sheet).onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { img.image = await shrink(f); img.imageCredit = null; img.imageTried = true; drawImg(); } catch (err) { toast(err.message); }
+    };
+    $('#imgDel', sheet).onclick = () => { img.image = ''; img.imageCredit = null; img.imageTried = true; drawImg(); };
     const bindRemove = () => ings.querySelectorAll('.ing-row').forEach((row) => {
       row.querySelector('button').onclick = () => row.remove();
       const sel = row.querySelector('[data-f=unit]');
@@ -396,6 +457,7 @@ function openEditor(recipe, isImport = false) {
         instructions: $('#instructions', sheet).value.trim(),
         base: base.type ? { ...base } : null,
         sourceUrl: $('#sourceUrl', sheet).value.trim(),
+        ...img,
       };
       if (r.id) {
         state.recipes = state.recipes.map((x) => (x.id === r.id ? data : x));
@@ -405,6 +467,7 @@ function openEditor(recipe, isImport = false) {
       }
       await save('recipes');
       closeSheet(); render(); toast('Receptet sparades');
+      autoImage(data.id);
     };
   });
 }
@@ -842,6 +905,7 @@ function openHousehold() {
     onRemoteChange: async () => { await load(); render(); },
   });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
+  setTimeout(() => state.recipes.forEach((r) => autoImage(r.id)), 1500);
   setTab(state.tab);
   // Delning till appen (Android share target): ?url=... eller ?text=... med en länk
   const params = new URLSearchParams(location.search);
