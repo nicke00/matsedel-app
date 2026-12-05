@@ -2,6 +2,7 @@
 // Bara ett aktivt val per recept. Inga bilder, hushåll eller e-post skickas.
 
 import { api, currentUserId } from './sync.js';
+import { usernameProblem } from './moderation.js';
 
 const MINE_KEY = 'matsedel.community.mine'; // lokala recept-id:n som är publicerade
 const PAGE = 30;
@@ -21,14 +22,16 @@ export const getProfile = () => profile;
 
 export async function saveProfile(username, defaultPublic = false) {
   const u = username.trim().toLowerCase();
-  if (!/^[a-z0-9_]{3,20}$/.test(u)) throw new Error('Användarnamnet ska vara 3–20 tecken: a–z, 0–9 eller _');
+  const prob = usernameProblem(u);
+  if (prob) throw new Error(prob);
   try {
     await api('/rest/v1/profiles?on_conflict=user_id', {
-      method: 'POST', body: { user_id: currentUserId(), username: u, default_public: defaultPublic },
+      method: 'POST', body: { user_id: currentUserId(), username: u, default_public: defaultPublic, rules_accepted_at: new Date().toISOString() },
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     });
   } catch (e) {
     if (/duplicate|unique/i.test(e.message)) throw new Error('Användarnamnet är upptaget');
+    if (/rules_accepted_at|column/i.test(e.message)) throw new Error('Databasen saknar communityreglerna. Kör moderation.sql i Supabase.');
     throw e;
   }
   profile = { username: u, default_public: defaultPublic };
@@ -38,7 +41,7 @@ export async function saveProfile(username, defaultPublic = false) {
 function publicData(r) {
   return {
     name: r.name, servings: r.servings, ingredients: r.ingredients, instructions: r.instructions || '',
-    sourceUrl: r.sourceUrl || '', base: r.base || null, protein: r.protein || '', kind: r.kind || 'mat',
+    base: r.base || null, protein: r.protein || '', kind: r.kind || 'mat',
   };
 }
 
@@ -80,9 +83,9 @@ export async function list({ q = '', kind = 'mat', protein = '', page = 0 } = {}
 }
 export const PAGE_SIZE = PAGE;
 
-export async function report(id, reason) {
+export async function report(id, reason, category = 'annat') {
   try {
-    await api('/rest/v1/reports', { method: 'POST', body: { recipe_id: id, reason: (reason || '').slice(0, 300) }, headers: { Prefer: 'return=minimal' } });
+    await api('/rest/v1/reports', { method: 'POST', body: { recipe_id: id, reason: (reason || '').slice(0, 300), category }, headers: { Prefer: 'return=minimal' } });
   } catch (e) {
     if (!/duplicate|unique/i.test(e.message)) throw e; // redan anmält = ok
   }

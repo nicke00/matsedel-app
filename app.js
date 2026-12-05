@@ -10,6 +10,9 @@ import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
 import { tidyInstructions, tidyIngredientName } from './tidy.js';
+import { usernameProblem, recipeProblem, RULES } from './moderation.js';
+// Bara egna recept får publiceras: inte importerade från webben eller delade/kopierade från andra
+const canPublish = (r) => !r.imported && !r.shared && !r.sourceUrl;
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -255,7 +258,7 @@ function openAddChoice() {
         const sharedR = await parseRecipeLink(url);
         if (sharedR) { openEditor({ ...sharedR, id: null }, true); toast('Delat recept. Kontrollera och spara.'); return; }
         const r = await importFromUrl(url, state.settings.proxy);
-        openEditor({ ...r, id: null }, true);
+        openEditor({ ...r, id: null, imported: true }, true);
         toast('Receptet hämtades. Kontrollera och spara.');
       } catch (e) {
         err.innerHTML = `${esc(e.message)}. <a href="#" id="pasteHtml">Klistra in sidans källkod istället</a>`;
@@ -279,7 +282,7 @@ function openPasteHtml(url) {
     $('#go', sheet).onclick = () => {
       try {
         const r = parseRecipeFromHtml($('#html', sheet).value, url);
-        openEditor({ ...r, id: null }, true);
+        openEditor({ ...r, id: null, imported: true }, true);
       } catch (e) {
         $('#err', sheet).textContent = e.message; $('#err', sheet).hidden = false;
       }
@@ -305,7 +308,9 @@ function openRecipe(id) {
     ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
     ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
     <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="share">Dela</button><button class="btn" id="edit">Redigera</button></div>
-    ${sync.syncConfigured ? `<button class="btn block" id="pub" style="margin-top:8px">${community.mine.has(r.id) ? '✓ Publikt i community · ta tillbaka' : 'Publicera i community'}</button>` : ''}
+    ${!sync.syncConfigured ? '' : community.mine.has(r.id) ? '<button class="btn block" id="pub" style="margin-top:8px">✓ Publikt i community · ta tillbaka</button>'
+      : canPublish(r) ? '<button class="btn block" id="pub" style="margin-top:8px">Publicera i community</button>'
+      : '<p class="hint" style="margin-top:10px">Importerade och delade recept kan inte publiceras i community, eftersom de tillhör sajten eller personen de kom från. Du kan fortfarande spara dem och dela dem i hushållet.</p>'}
   `, (sheet) => {
     $('#plan', sheet).onclick = () => openDayPicker(id);
     $('#edit', sheet).onclick = () => openEditor(r);
@@ -512,7 +517,7 @@ function openEditor(recipe, isImport = false) {
       }
       await save('recipes');
       if (community.mine.has(data.id)) community.publish(data, proteinType(data)).catch(() => {});
-      else if (!r.id && community.getProfile()?.default_public) community.publish(data, proteinType(data)).then(() => toast('Publicerat i community')).catch(() => {});
+      else if (!r.id && canPublish(data) && !recipeProblem(data) && community.getProfile()?.default_public) community.publish(data, proteinType(data)).then(() => toast('Publicerat i community')).catch(() => {});
       state.kind = kind;
       closeSheet(); render(); toast('Receptet sparades');
     };
@@ -978,6 +983,9 @@ async function ensureProfile() {
     openSheet(`
       <h2>Välj användarnamn</h2>
       <p class="warn">Det du publicerar syns för alla som använder appen, tillsammans med ditt användarnamn. Bilder, e-post och hushåll delas aldrig.</p>
+      <div class="section-title"><span>Communityregler</span></div>
+      <ul class="detail-list" style="font-size:14px">${RULES.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="acc"> Jag har läst och följer reglerna</label>
       <label class="field">Användarnamn<input id="un" autocapitalize="none" autocomplete="nickname" maxlength="20" placeholder="t.ex. nicke"></label>
       <p class="hint">3–20 tecken: a–z, 0–9 eller _</p>
       <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dp"> Publicera mina nya recept automatiskt</label>
@@ -986,6 +994,10 @@ async function ensureProfile() {
     `, (sheet) => {
       $('#no', sheet).onclick = () => { closeSheet(); resolve(null); };
       $('#ok', sheet).onclick = async () => {
+        const fail2 = (m) => { $('#err', sheet).textContent = m; $('#err', sheet).hidden = false; };
+        if (!$('#acc', sheet).checked) return fail2('Du behöver godkänna reglerna');
+        const prob = usernameProblem($('#un', sheet).value);
+        if (prob) return fail2(prob);
         try { const p2 = await community.saveProfile($('#un', sheet).value, $('#dp', sheet).checked); closeSheet(); resolve(p2); }
         catch (e) { $('#err', sheet).textContent = e.message; $('#err', sheet).hidden = false; }
       };
@@ -999,6 +1011,9 @@ async function togglePublish(r) {
     try { await community.unpublish(r.id); toast('Borttaget från community'); } catch (e) { toast('Misslyckades: ' + e.message); }
     return openRecipe(r.id);
   }
+  if (!canPublish(r)) return toast('Importerade och delade recept kan inte publiceras');
+  const problem = recipeProblem(r);
+  if (problem) return toast(problem);
   const p = await ensureProfile();
   if (!p) return;
   if (!(await confirmSheet(`Publicera "${r.name}"? Det syns för alla som använder appen, med användarnamnet ${p.username}.`, 'Publicera'))) return openRecipe(r.id);
@@ -1073,11 +1088,14 @@ function openCommunityRecipe(x) {
     if (rep) rep.onclick = () => openSheet(`
       <h2>Anmäl recept</h2>
       <p class="hint">Anmäl om innehållet är olämpligt, stötande eller reklam. Recept som anmäls av flera döljs automatiskt.</p>
-      <label class="field">Orsak (valfritt)<textarea id="why" maxlength="300" style="min-height:80px"></textarea></label>
+      <div class="chips" id="cats" style="margin-bottom:12px">${['kränkande', 'spam', 'personuppgifter', 'annat'].map((c, i) => `<button type="button" class="chip small ${i === 0 ? 'on' : ''}" data-cat2="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>
+      <label class="field">Beskriv gärna (valfritt)<textarea id="why" maxlength="300" style="min-height:80px"></textarea></label>
       <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="go">Skicka anmälan</button></div>
     `, (sh) => {
       $('#no', sh).onclick = closeSheet;
-      $('#go', sh).onclick = async () => { try { await community.report(x.id, $('#why', sh).value); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
+      let cat = 'kränkande';
+      sh.querySelectorAll('[data-cat2]').forEach((b) => (b.onclick = () => { cat = b.dataset.cat2; sh.querySelectorAll('[data-cat2]').forEach((o) => o.classList.toggle('on', o === b)); }));
+      $('#go', sh).onclick = async () => { try { await community.report(x.id, $('#why', sh).value, cat); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
     });
   });
 }
