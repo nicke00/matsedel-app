@@ -33,15 +33,27 @@ const LINK = /https?:\/\/|www\.|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b[a-z0-9-
 const PHONE = /(\+46|\b0)\s?7\d[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}\b/;
 
 export function recipeProblem(r) {
-  const parts = [r.name, r.instructions, ...(r.ingredients || []).map((i) => i.name)];
+  // Bara egen text kontrolleras: för importerade recept delas anteckningarna, inte instruktionerna.
+  const own = r.imported || r.importedFrom || r.sourceUrl ? r.notes : r.instructions;
+  const parts = [r.name, own, ...(r.ingredients || []).map((i) => i.name)];
   const text = parts.join(' \n ');
   if ((r.name || '').length > 120) return 'Namnet är för långt';
-  if ((r.instructions || '').length > 5000) return 'Instruktionerna är för långa (max 5000 tecken)';
+  if ((own || '').length > 5000) return 'Texten är för lång (max 5000 tecken)';
   if ((r.ingredients || []).length > 60) return 'För många ingredienser (max 60)';
   if (LINK.test(text)) return 'Publika recept får inte innehålla länkar eller e-postadresser';
   if (PHONE.test(text)) return 'Publika recept får inte innehålla telefonnummer';
   const words = ' ' + fold(text).replace(/[^a-zåäö0-9 ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
   if (BLOCKED.some((w) => words.includes(' ' + w + ' '))) return 'Receptet innehåller ord som inte är tillåtna i community';
+  return null;
+}
+
+export function commentProblem(text) {
+  const t = String(text || '');
+  if (t.length > 500) return 'Kommentaren är för lång (max 500 tecken)';
+  if (LINK.test(t)) return 'Kommentarer får inte innehålla länkar eller e-postadresser';
+  if (PHONE.test(t)) return 'Kommentarer får inte innehålla telefonnummer';
+  const words = ' ' + fold(t).replace(/[^a-zåäö0-9 ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  if (BLOCKED.some((w) => words.includes(' ' + w + ' '))) return 'Kommentaren innehåller ord som inte är tillåtna';
   return null;
 }
 

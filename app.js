@@ -10,9 +10,9 @@ import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
 import { tidyInstructions, tidyIngredientName } from './tidy.js';
-import { usernameProblem, recipeProblem, RULES } from './moderation.js';
+import { usernameProblem, recipeProblem, commentProblem, RULES } from './moderation.js';
 // Bara egna recept får publiceras: inte importerade från webben eller delade/kopierade från andra
-const canPublish = (r) => !r.imported && !r.shared && !r.sourceUrl;
+const canPublish = (r) => !r.shared;
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -29,6 +29,7 @@ const state = {
   kind: 'mat',         // receptlistan visar mat eller bakverk         // receptfilter på proteintyp ('' = alla)         // antal veckor som visas tillsammans på Inköp         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
   shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
   settings: { proxy: '' },
+  sort: localStorage.getItem('matsedel.sort') || 'pop',
 };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -101,9 +102,9 @@ function closeSheet() {
 }
 $('#backdrop').addEventListener('click', closeSheet);
 
-function confirmSheet(question, okLabel = 'Ja') {
+function confirmSheet(question, okLabel = 'Ja', detail = '') {
   return new Promise((resolve) => {
-    openSheet(`<h2>${esc(question)}</h2>
+    openSheet(`<h2>${esc(question)}</h2>${detail ? `<p class="hint">${esc(detail)}</p>` : ''}
       <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="yes">${esc(okLabel)}</button></div>`,
     (sheet) => {
       $('#no', sheet).onclick = () => { closeSheet(); resolve(false); };
@@ -180,6 +181,20 @@ function plannedDays(recipeId) {
   return days().map((d, i) => (d.some((m) => m.recipeId === recipeId) ? i : -1)).filter((i) => i >= 0);
 }
 
+// Popularitet: högst betyg (snitt, sedan antal) överst, recept utan betyg efter i A–Ö
+function recipeSort(a, b) {
+  if (state.sort !== 'az') {
+    const ra = community.localRating(a), rb = community.localRating(b);
+    if (ra && rb && (ra.avg !== rb.avg || ra.count !== rb.count)) return rb.avg - ra.avg || rb.count - ra.count;
+    if (ra && !rb) return -1;
+    if (rb && !ra) return 1;
+  }
+  return a.name.localeCompare(b.name, 'sv');
+}
+
+const sortSelect = (id, value, opts) => `<label class="hint" style="display:flex;align-items:center;gap:8px;margin:6px 0 8px">Sortera
+  <select id="${id}" style="font:inherit;padding:6px 8px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit">${opts.map(([k, l]) => `<option value="${k}" ${value === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+
 function renderRecipes(view) {
   const q = state.query.toLowerCase();
   const isImported = (r) => !!r.sourceUrl || !!r.shared;
@@ -188,11 +203,12 @@ function renderRecipes(view) {
     .filter((r) => (r.kind === 'bak' ? 'bak' : 'mat') === state.kind)
     .filter((r) => state.kind === 'bak' || !state.protein || proteinType(r) === state.protein)
     .filter((r) => !q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+    .sort(recipeSort);
 
   view.innerHTML = `
     <div class="seg kind-seg"><button class="${state.kind === 'mat' ? 'on' : ''}" data-kind="mat">Mat</button><button class="${state.kind === 'bak' ? 'on' : ''}" data-kind="bak">Bakverk</button></div>
     <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
+    ${sortSelect('rsort', state.sort, [['pop', 'Popularitet'], ['az', 'A–Ö']])}
     <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade & delade']]
       .map(([k, l]) => `<button class="chip small ${state.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
     ${state.kind === 'bak' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${state.protein === k ? 'on' : ''}" data-prot="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
@@ -202,7 +218,7 @@ function renderRecipes(view) {
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
           <h3>${esc(r.name)}</h3>
-          <p>${r.servings} portioner${nutriShort(r)}</p>
+          <p>${r.servings} portioner${nutriShort(r)}${(() => { const rt = community.localRating(r); return rt ? ` · ★ ${rt.avg.toFixed(1).replace('.', ',')}` : ''; })()}</p>
           ${days.length ? `<div class="days-mini">${days.map((d) => `<span>${DAYS_SHORT[d]}</span>`).join('')}</div>` : ''}
         </div>
         <button class="btn small" data-plan="${r.id}">Planera</button>
@@ -210,6 +226,7 @@ function renderRecipes(view) {
     }).join('') : `<div class="empty"><div class="big">📖</div><p>${q ? 'Inga recept matchar sökningen.' : 'Inga recept än. Lägg till ditt första!'}</p></div>`}
   `;
   view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { state.cat = b.dataset.cat; renderRecipes(view); }));
+  $('#rsort', view).onchange = (e) => { state.sort = e.target.value; localStorage.setItem('matsedel.sort', state.sort); renderRecipes(view); };
   view.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => { state.kind = b.dataset.kind; renderRecipes(view); }));
   view.querySelectorAll('[data-prot]').forEach((b) => (b.onclick = () => { state.protein = state.protein === b.dataset.prot ? '' : b.dataset.prot; renderRecipes(view); }));
   const search = $('.search', view);
@@ -233,7 +250,7 @@ function renderRecipes(view) {
   document.body.appendChild(fab);
 }
 
-function openAddChoice() {
+function openAddChoice(prefill = '', extra = {}) {
   openSheet(`
     <h2>Lägg till recept</h2>
     <label class="field">Importera från länk
@@ -247,6 +264,7 @@ function openAddChoice() {
   `, (sheet) => {
     const urlIn = $('#impUrl', sheet);
     $('#manualBtn', sheet).onclick = () => openEditor();
+    if (prefill) setTimeout(() => { urlIn.value = prefill; $('#impBtn', sheet).click(); });
     $('#impBtn', sheet).onclick = async () => {
       const err = $('#impErr', sheet);
       const btn = $('#impBtn', sheet);
@@ -258,7 +276,7 @@ function openAddChoice() {
         const sharedR = await parseRecipeLink(url);
         if (sharedR) { openEditor({ ...sharedR, id: null }, true); toast('Delat recept. Kontrollera och spara.'); return; }
         const r = await importFromUrl(url, state.settings.proxy);
-        openEditor({ ...r, id: null, imported: true }, true);
+        openEditor({ ...r, ...extra, id: null, imported: true, importedFrom: r.sourceUrl || '' }, true);
         toast('Receptet hämtades. Kontrollera och spara.');
       } catch (e) {
         err.innerHTML = `${esc(e.message)}. <a href="#" id="pasteHtml">Klistra in sidans källkod istället</a>`;
@@ -282,7 +300,7 @@ function openPasteHtml(url) {
     $('#go', sheet).onclick = () => {
       try {
         const r = parseRecipeFromHtml($('#html', sheet).value, url);
-        openEditor({ ...r, id: null, imported: true }, true);
+        openEditor({ ...r, id: null, imported: true, importedFrom: r.sourceUrl || '' }, true);
       } catch (e) {
         $('#err', sheet).textContent = e.message; $('#err', sheet).hidden = false;
       }
@@ -306,11 +324,12 @@ function openRecipe(id) {
     <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
     ${r.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(r.instructions)}</div>` : ''}
     ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
+    ${r.notes ? `<div class="section-title"><span>Mina anteckningar</span></div><div class="card instructions">${esc(r.notes)}</div>` : ''}
     ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
     <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="share">Dela</button><button class="btn" id="edit">Redigera</button></div>
     ${!sync.syncConfigured ? '' : community.mine.has(r.id) ? '<button class="btn block" id="pub" style="margin-top:8px">✓ Publikt i community · ta tillbaka</button>'
       : canPublish(r) ? '<button class="btn block" id="pub" style="margin-top:8px">Publicera i community</button>'
-      : '<p class="hint" style="margin-top:10px">Importerade och delade recept kan inte publiceras i community, eftersom de tillhör sajten eller personen de kom från. Du kan fortfarande spara dem och dela dem i hushållet.</p>'}
+      : '<p class="hint" style="margin-top:10px">Recept som någon annan delat med dig kan inte publiceras i community, eftersom de tillhör personen de kom från. Du kan fortfarande spara dem och dela dem i hushållet.</p>'}
   `, (sheet) => {
     $('#plan', sheet).onclick = () => openDayPicker(id);
     $('#edit', sheet).onclick = () => openEditor(r);
@@ -394,6 +413,8 @@ function openEditor(recipe, isImport = false) {
       <div class="chips"><label class="chip small" style="display:inline-flex;align-items:center">Egen bild<input type="file" accept="image/*" id="imgFile" hidden></label>
       <button type="button" class="chip small" id="imgDel">Ta bort</button></div></div>
     <div style="height:12px"></div>
+    ${community.isImported(r) ? `<label class="field">Egen kommentar (visas i community)<textarea id="notes" maxlength="500" style="min-height:70px" placeholder="Varför du gillar receptet, egna tips…">${esc(r.notes || '')}</textarea></label>
+    <p class="hint" style="margin-top:-6px">Hämtade recept delas i community bara som en länk till originalet, med namnet och din kommentar.</p>` : ''}
     <label class="field">Länk (valfritt)<input id="sourceUrl" type="url" value="${esc(r.sourceUrl)}"></label>
     <div class="error" id="err" hidden></div>
     <div class="actions"><button class="btn" id="cancel">Avbryt</button><button class="btn primary" id="save">Spara</button></div>
@@ -509,6 +530,13 @@ function openEditor(recipe, isImport = false) {
         sourceUrl: $('#sourceUrl', sheet).value.trim(),
         ...img,
       };
+      if ($('#notes', sheet)) data.notes = $('#notes', sheet).value.trim();
+      // Importerad-flaggan följer receptet även om länken tas bort
+      if (r.imported || r.importedFrom || r.sourceUrl || data.sourceUrl) {
+        data.imported = true;
+        const first = [r.sourceUrl, data.sourceUrl].find((u) => /^https?:\/\//i.test(u || ''));
+        if (!data.importedFrom && first) data.importedFrom = first;
+      }
       if (r.id) {
         state.recipes = state.recipes.map((x) => (x.id === r.id ? data : x));
       } else {
@@ -1021,24 +1049,29 @@ async function togglePublish(r) {
     try { await community.unpublish(r.id); toast('Borttaget från community'); } catch (e) { toast('Misslyckades: ' + e.message); }
     return openRecipe(r.id);
   }
-  if (!canPublish(r)) return toast('Importerade och delade recept kan inte publiceras');
+  if (!canPublish(r)) return toast('Recept som delats med dig kan inte publiceras');
   const problem = recipeProblem(r);
   if (problem) return toast(problem);
   const p = await ensureProfile();
   if (!p) return;
-  if (!(await confirmSheet(`Publicera "${r.name}"? Det syns för alla som använder appen, med användarnamnet ${p.username}.`, 'Publicera'))) return openRecipe(r.id);
+  const imp = community.isImported(r);
+  const src = imp ? community.publicData(r).source : null;
+  const msg = `Publicera "${r.name}"? Det syns för alla som använder appen, med användarnamnet ${p.username}.`;
+  if (imp && !src) return toast('Lägg in länken till originalreceptet för att kunna dela det');
+  const detail = imp ? `Receptet är hämtat från ${src.name}, så det delas som en rekommendation under Externa recept: bara namnet, länken till originalet och din kommentar. Ingredienser, instruktioner och bilder tillhör ${src.name} och delas inte.${r.notes ? '' : ' Du kan skriva en egen kommentar när du redigerar receptet.'}` : '';
+  if (!(await confirmSheet(msg, 'Publicera', detail))) return openRecipe(r.id);
   try { await community.publish(r, proteinType(r)); toast('Publicerat i community'); } catch (e) { toast('Misslyckades: ' + e.message); }
   openRecipe(r.id);
 }
 
-const comm = { q: '', kind: 'mat', protein: '', page: 0, items: [], loading: false, done: false, error: '' };
+const comm = { q: '', kind: 'mat', protein: '', sort: 'top', page: 0, items: [], loading: false, done: false, error: '' };
 
 async function loadCommunity(reset = true) {
   if (reset) { comm.page = 0; comm.items = []; comm.done = false; }
   comm.loading = true; comm.error = '';
   if (state.tab === 'community') renderCommunity($('#view'), false);
   try {
-    const rows = await community.list({ q: comm.q, kind: comm.kind, protein: comm.kind === 'bak' ? '' : comm.protein, page: comm.page });
+    const rows = await community.list({ q: comm.q, kind: comm.kind, protein: comm.kind === 'mat' ? comm.protein : '', page: comm.page, sort: comm.sort });
     comm.items = reset ? rows : [...comm.items, ...rows];
     comm.done = rows.length < community.PAGE_SIZE;
   } catch (e) { comm.error = e.message; }
@@ -1056,19 +1089,22 @@ function renderCommunity(view, fetch = true) {
   if (fetch) { loadCommunity(); return; }
   view.innerHTML = `
     <p class="hint" style="margin-top:0">Recept som andra har valt att göra publika. Tryck för att se och spara en egen kopia.</p>
-    <div class="seg kind-seg"><button class="${comm.kind === 'mat' ? 'on' : ''}" data-ck="mat">Mat</button><button class="${comm.kind === 'bak' ? 'on' : ''}" data-ck="bak">Bakverk</button></div>
+    <div class="seg kind-seg"><button class="${comm.kind === 'mat' ? 'on' : ''}" data-ck="mat">Mat</button><button class="${comm.kind === 'bak' ? 'on' : ''}" data-ck="bak">Bakverk</button><button class="${comm.kind === 'extern' ? 'on' : ''}" data-ck="extern">Externa</button></div>
+    ${comm.kind === 'extern' ? '<p class="hint">Recept från andra sajter som användare rekommenderar. Öppna länken för att läsa, eller importera till dina recept.</p>' : ''}
     <input class="search" type="search" placeholder="Sök i community" value="${esc(comm.q)}">
-    ${comm.kind === 'bak' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
+    ${sortSelect('csort', comm.sort, [['top', 'Popularitet'], ['az', 'A–Ö'], ['new', 'Nyast']])}
+    ${comm.kind !== 'mat' ? '' : `<div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${comm.protein === k ? 'on' : ''}" data-cp="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>`}
     ${comm.error ? `<p class="error">${esc(comm.error)}</p>` : ''}
     ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="border-left:5px solid ${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color}">
-      <div class="thumb">${iconFor(x.data)}</div>
-      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)} · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}</p></div>
+      <div class="thumb">${x.data.imported ? '🔗' : iconFor(x.data)}</div>
+      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}${starsText(x)}</p></div>
     </div>`).join('')}
     ${comm.loading ? '<p class="hint" style="text-align:center">Laddar…</p>' : ''}
     ${!comm.loading && !comm.items.length && !comm.error ? '<div class="empty"><p>Inga publika recept här än. Publicera ett eget från receptvyn!</p></div>' : ''}
     ${!comm.loading && !comm.done && comm.items.length ? '<button class="btn block" id="more">Visa fler</button>' : ''}
   `;
   view.querySelectorAll('[data-ck]').forEach((b) => (b.onclick = () => { comm.kind = b.dataset.ck; loadCommunity(); }));
+  $('#csort', view).onchange = (e) => { comm.sort = e.target.value; loadCommunity(); };
   view.querySelectorAll('[data-cp]').forEach((b) => (b.onclick = () => { comm.protein = comm.protein === b.dataset.cp ? '' : b.dataset.cp; loadCommunity(); }));
   const search = $('.search', view);
   search.onchange = () => { comm.q = search.value; loadCommunity(); };
@@ -1077,36 +1113,106 @@ function renderCommunity(view, fetch = true) {
   const more = $('#more', view); if (more) more.onclick = () => { comm.page++; loadCommunity(false); };
 }
 
+const starsText = (x) => (x.rating_count ? ` · ★ ${Number(x.rating_avg).toFixed(1).replace('.', ',')} (${x.rating_count})` : '');
+const starRow = (n) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
+
+function reportSheet(title, hint, send, back) {
+  openSheet(`
+    <h2>${esc(title)}</h2>
+    <p class="hint">${esc(hint)}</p>
+    <div class="chips" id="cats" style="margin-bottom:12px">${['kränkande', 'spam', 'personuppgifter', 'annat'].map((c, i) => `<button type="button" class="chip small ${i === 0 ? 'on' : ''}" data-cat2="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>
+    <label class="field">Beskriv gärna (valfritt)<textarea id="why" maxlength="300" style="min-height:80px"></textarea></label>
+    <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="go">Skicka anmälan</button></div>
+  `, (sh) => {
+    $('#no', sh).onclick = back || closeSheet;
+    let cat = 'kränkande';
+    sh.querySelectorAll('[data-cat2]').forEach((b) => (b.onclick = () => { cat = b.dataset.cat2; sh.querySelectorAll('[data-cat2]').forEach((o) => o.classList.toggle('on', o === b)); }));
+    $('#go', sh).onclick = async () => { try { await send(cat, $('#why', sh).value); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
+  });
+}
+
 function openCommunityRecipe(x) {
   const d = x.data;
+  const ext = !!d.imported;
+  const url = ext && d.source && /^https?:\/\//i.test(d.source.url) ? d.source.url : '';
   openSheet(`
     <h2>${esc(x.display)}</h2>
-    <p class="hint">${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)} · ${d.servings} portioner</p>
-    <button class="btn primary block" id="save">Spara en kopia hos mig</button>
-    <div class="section-title"><span>Ingredienser</span></div>
-    <ul class="detail-list">${(d.ingredients || []).map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
-    ${d.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(d.instructions)}</div>` : ''}
-    <div class="actions">${x.isMine ? '<button class="btn danger" id="rm">Ta bort från community</button>' : '<button class="btn" id="rep">Anmäl</button>'}</div>
+    <p class="hint">${ext ? `Från ${esc(d.source?.name || 'extern sajt')} · rekommenderat av ` : ''}${x.isMine ? (ext ? 'dig' : 'Ditt recept') : (ext ? '' : 'av ') + esc(x.username)}${ext ? '' : ` · ${d.servings} portioner`}${starsText(x)}</p>
+    ${ext ? `
+      ${d.notes ? `<div class="card instructions">${esc(d.notes)}</div>` : ''}
+      ${url ? `<a class="btn primary block" style="margin-top:12px;text-decoration:none;display:block;text-align:center" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Öppna hos ${esc(d.source.name || 'källan')} ↗</a>
+      <button class="btn block" id="imp" style="margin-top:8px">Importera till mina recept</button>` : ''}
+    ` : `
+      <button class="btn primary block" id="save">Spara en kopia hos mig</button>
+      <div class="section-title"><span>Ingredienser</span></div>
+      <ul class="detail-list">${(d.ingredients || []).map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
+      ${d.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(d.instructions)}</div>` : ''}
+    `}
+    <div class="section-title"><span>Betyg och kommentarer</span></div>
+    <div id="rateBox">${x.isMine ? '<p class="hint">Andra kan betygsätta ditt recept här.</p>' : `
+      <div class="chips" id="stars" style="font-size:26px;gap:2px">${[0, 1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip small" data-star="${n}" aria-label="${n} stjärnor">${n === 0 ? '0' : '☆'}</button>`).join('')}</div>
+      <label class="field" style="margin-top:8px">Kommentar (valfritt)<textarea id="cmt" maxlength="500" style="min-height:60px" placeholder="Hur blev det?"></textarea></label>
+      <div class="error" id="rErr" hidden></div>
+      <button class="btn block" id="rate">Spara betyg</button>`}</div>
+    <div id="cmts"><p class="hint">Laddar…</p></div>
+    <div class="actions">${x.isMine ? '<button class="btn danger" id="rm">Ta bort från community</button>' : '<button class="btn" id="rep">Anmäl recept</button>'}</div>
   `, (sheet) => {
-    $('#save', sheet).onclick = () => openEditor({ ...d, id: null, image: '', shared: true, sourceUrl: d.sourceUrl || '' }, true);
+    const save = $('#save', sheet);
+    const communityRating = x.rating_count ? { avg: +x.rating_avg, count: x.rating_count } : null;
+    if (save) save.onclick = () => openEditor({ ...d, id: null, image: '', shared: true, sourceUrl: '', communityRating }, true);
+    const imp = $('#imp', sheet);
+    if (imp) imp.onclick = () => openAddChoice(url, { communityRating });
     const rm = $('#rm', sheet);
     if (rm) rm.onclick = async () => {
       if (!(await confirmSheet('Ta bort receptet från community?', 'Ta bort'))) return openCommunityRecipe(x);
       try { await community.removeById(x.id); await community.refreshMine(); closeSheet(); loadCommunity(); toast('Borttaget'); } catch (e) { toast(e.message); }
     };
     const rep = $('#rep', sheet);
-    if (rep) rep.onclick = () => openSheet(`
-      <h2>Anmäl recept</h2>
-      <p class="hint">Anmäl om innehållet är olämpligt, stötande eller reklam. Recept som anmäls av flera döljs automatiskt.</p>
-      <div class="chips" id="cats" style="margin-bottom:12px">${['kränkande', 'spam', 'personuppgifter', 'annat'].map((c, i) => `<button type="button" class="chip small ${i === 0 ? 'on' : ''}" data-cat2="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>
-      <label class="field">Beskriv gärna (valfritt)<textarea id="why" maxlength="300" style="min-height:80px"></textarea></label>
-      <div class="actions"><button class="btn" id="no">Avbryt</button><button class="btn primary" id="go">Skicka anmälan</button></div>
-    `, (sh) => {
-      $('#no', sh).onclick = closeSheet;
-      let cat = 'kränkande';
-      sh.querySelectorAll('[data-cat2]').forEach((b) => (b.onclick = () => { cat = b.dataset.cat2; sh.querySelectorAll('[data-cat2]').forEach((o) => o.classList.toggle('on', o === b)); }));
-      $('#go', sh).onclick = async () => { try { await community.report(x.id, $('#why', sh).value, cat); closeSheet(); toast('Tack, anmälan skickad'); } catch (e) { toast(e.message); } };
+    if (rep) rep.onclick = () => reportSheet('Anmäl recept', 'Anmäl om innehållet är olämpligt, stötande eller reklam. Recept som anmäls av flera döljs automatiskt.',
+      (cat, why) => community.report(x.id, why, cat), () => openCommunityRecipe(x));
+
+    let stars = -1;
+    const paint = () => sheet.querySelectorAll('[data-star]').forEach((b) => {
+      const n = +b.dataset.star;
+      b.classList.toggle('on', n === 0 ? stars === 0 : n <= stars);
+      if (n) b.textContent = n <= stars ? '★' : '☆';
     });
+    sheet.querySelectorAll('[data-star]').forEach((b) => (b.onclick = () => { stars = +b.dataset.star; paint(); }));
+    const rate = $('#rate', sheet);
+    if (rate) rate.onclick = async () => {
+      const err = $('#rErr', sheet);
+      const cmt = $('#cmt', sheet).value.trim();
+      if (stars < 0) { err.textContent = 'Välj 0–5 stjärnor'; err.hidden = false; return; }
+      const problem = commentProblem(cmt);
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      const p = await ensureProfile();
+      if (!p) return openCommunityRecipe(x);
+      try { await community.rate(x.id, stars, cmt); toast('Tack för ditt betyg'); loadCommunity(false); } catch (e) { toast('Misslyckades: ' + e.message); }
+      openCommunityRecipe(x);
+    };
+
+    community.listRatings(x.id).then((list) => {
+      const box = $('#cmts', sheet);
+      if (!box || !box.isConnected) return;
+      const mine = list.find((c) => c.isMine);
+      if (mine && $('#cmt', sheet)) { stars = mine.stars; $('#cmt', sheet).value = mine.comment || ''; paint(); $('#rate', sheet).textContent = 'Uppdatera betyg'; }
+      const shown = list.filter((c) => c.comment || c.isMine);
+      box.innerHTML = list.length
+        ? `<p class="hint">${list.length} betyg · snitt ${(list.reduce((a, c) => a + c.stars, 0) / list.length).toFixed(1).replace('.', ',')} ★</p>` + shown.map((c) => `
+          <div class="card" style="padding:10px 12px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.username)}</b><span aria-label="${c.stars} av 5">${starRow(c.stars)}</span></div>
+            ${c.comment ? `<p style="margin:6px 0 0;white-space:pre-wrap">${esc(c.comment)}</p>` : ''}
+            <div style="text-align:right">${c.isMine || x.isMine ? `<button class="chip small" data-crm="${c.id}">Ta bort</button>` : ''}${c.isMine ? '' : ` <button class="chip small" data-crep="${c.id}">Anmäl</button>`}</div>
+          </div>`).join('')
+        : '<p class="hint">Inga betyg än.</p>';
+      box.querySelectorAll('[data-crm]').forEach((b) => (b.onclick = async () => {
+        if (!(await confirmSheet('Ta bort kommentaren och betyget?', 'Ta bort'))) return openCommunityRecipe(x);
+        try { await community.removeRating(b.dataset.crm); toast('Borttaget'); loadCommunity(false); } catch (e) { toast(e.message); }
+        openCommunityRecipe(x);
+      }));
+      box.querySelectorAll('[data-crep]').forEach((b) => (b.onclick = () => reportSheet('Anmäl kommentar', 'Kommentarer som anmäls av flera döljs automatiskt.',
+        (cat) => community.reportRating(b.dataset.crep, cat), () => openCommunityRecipe(x))));
+    }).catch((e) => { const box = $('#cmts', sheet); if (box) box.innerHTML = `<p class="hint">Kunde inte hämta betyg (${esc(e.message)}).</p>`; });
   });
 }
 
@@ -1118,7 +1224,7 @@ function openCommunityRecipe(x) {
     onRemoteChange: async () => { await load(); render(); },
   });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
-  if (sync.syncState().loggedIn) community.loadProfile().then(() => community.refreshMine()).catch(() => {});
+  if (sync.syncState().loggedIn) community.loadProfile().then(() => community.refreshMine()).then(() => { if (state.tab === 'recipes') render(); }).catch(() => {});
   // Ta bort automatiskt hämtade bilder från tidigare version (de kunde bli fel)
   if (state.recipes.some((r) => r.imageCredit?.text?.startsWith('Wikipedia'))) {
     state.recipes.forEach((r) => { if (r.imageCredit?.text?.startsWith('Wikipedia')) { r.image = ''; r.imageCredit = null; } });

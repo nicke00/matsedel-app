@@ -62,17 +62,42 @@ create trigger profiles_check before insert or update on public.profiles
 
 -- Publika recept: regler, längder, inga länkar, max 10 nya per timme, spärrade får inte publicera
 create or replace function public.check_public_recipe() returns trigger language plpgsql as $$
-declare p profiles; problem text; txt text;
+declare p profiles; problem text; txt text; src_host text;
 begin
   if auth.uid() is null then return new; end if; -- admin i dashboarden
   select * into p from profiles where user_id = new.owner;
   if p.user_id is null then raise exception 'Välj ett användarnamn först'; end if;
   if p.blocked then raise exception 'Kontot är spärrat från community'; end if;
   if p.rules_accepted_at is null then raise exception 'Godkänn communityreglerna först'; end if;
-  new.data := new.data - 'sourceUrl' - 'image';
+  new.data := new.data - 'sourceUrl' - 'image' - 'importedFrom';
+  -- Importerade recept delas bara som länk: namn, källa och egen kommentar.
+  -- Ingredienser, instruktioner och bilder från källan tas aldrig emot.
+  if coalesce(new.data->>'imported', '') = 'true' or new.data ? 'source' then
+    new.data := jsonb_build_object('name', new.data->'name', 'kind', new.data->'kind', 'imported', true,
+      'notes', left(coalesce(new.data->>'notes', ''), 500), 'source', new.data->'source');
+    if coalesce(jsonb_typeof(new.data->'source'), '') <> 'object' then raise exception 'Externa recept behöver en länk till originalet'; end if;
+    if jsonb_typeof(new.data->'source') = 'object' then
+      if coalesce(new.data->'source'->>'url', '') !~* '^https?://[^\s]+$' or char_length(new.data->'source'->>'url') > 500 then
+        raise exception 'Ogiltig källlänk';
+      end if;
+      -- Källans namn räknas fram från länken, så det inte kan innehålla egen text
+      src_host := lower(regexp_replace(substring(new.data->'source'->>'url' from '^https?://([^/:?#]+)'), '^www\.', ''));
+      new.data := jsonb_set(new.data, '{source}', jsonb_build_object('url', new.data->'source'->>'url', 'name',
+        case when src_host = 'koket.se' or src_host like '%.koket.se' then 'Köket.se'
+             when src_host = 'ica.se' or src_host like '%.ica.se' then 'ICA.se'
+             when src_host = 'arla.se' or src_host like '%.arla.se' then 'Arla.se'
+             when src_host = 'coop.se' or src_host like '%.coop.se' then 'Coop.se'
+             else left(src_host, 60) end));
+    else
+      new.data := new.data - 'source';
+    end if;
+  else
+    new.data := new.data - 'notes';
+  end if;
   if char_length(coalesce(new.data->>'instructions', '')) > 5000 then raise exception 'Instruktionerna är för långa'; end if;
+  if char_length(coalesce(new.data->>'notes', '')) > 5000 then raise exception 'Anteckningarna är för långa'; end if;
   if jsonb_array_length(coalesce(new.data->'ingredients', '[]'::jsonb)) > 60 then raise exception 'För många ingredienser'; end if;
-  select new.name || ' ' || coalesce(new.data->>'instructions', '') || ' ' ||
+  select new.name || ' ' || coalesce(new.data->>'instructions', '') || ' ' || coalesce(new.data->>'notes', '') || ' ' ||
          coalesce((select string_agg(x->>'name', ' ') from jsonb_array_elements(coalesce(new.data->'ingredients', '[]'::jsonb)) x), '')
     into txt;
   problem := recipe_text_problem(txt);
@@ -83,7 +108,7 @@ begin
   return new;
 end $$;
 drop trigger if exists public_recipes_check on public.public_recipes;
-create trigger public_recipes_check before insert or update on public.public_recipes
+create trigger public_recipes_check before insert or update of name, kind, protein, data, local_id, owner on public.public_recipes
   for each row execute function public.check_public_recipe();
 
 -- Recept från spärrade användare visas inte
