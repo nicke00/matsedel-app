@@ -5,6 +5,7 @@ import { estimateKcal, shopInfo, proteinType, PROTEINS } from './nutrition.js';
 import { localAdapter } from './storage.js';
 import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
+import { recipeLink, parseRecipeLink } from './share.js';
 
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const DAYS_SHORT = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
@@ -169,7 +170,7 @@ function plannedDays(recipeId) {
 
 function renderRecipes(view) {
   const q = state.query.toLowerCase();
-  const isImported = (r) => !!r.sourceUrl;
+  const isImported = (r) => !!r.sourceUrl || !!r.shared;
   const list = state.recipes
     .filter((r) => state.cat === 'alla' || (state.cat === 'hamtade') === isImported(r))
     .filter((r) => !state.protein || proteinType(r) === state.protein)
@@ -178,7 +179,7 @@ function renderRecipes(view) {
 
   view.innerHTML = `
     <input class="search" type="search" placeholder="Sök recept eller ingrediens" value="${esc(state.query)}">
-    <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade recept']]
+    <div class="chips" style="margin-bottom:12px">${[['alla', 'Alla'], ['egna', 'Egna recept'], ['hamtade', 'Hämtade & delade']]
       .map(([k, l]) => `<button class="chip small ${state.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
     <div class="legend">${Object.entries(PROTEINS).map(([k, p]) => `<button class="leg ${state.protein === k ? 'on' : ''}" data-prot="${k}"><i style="background:${p.color}"></i>${p.label}</button>`).join('')}</div>
     ${list.length ? list.map((r) => {
@@ -225,7 +226,7 @@ function openAddChoice() {
     </label>
     <button class="btn primary block" id="impBtn">${ICON.link.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Hämta recept</button>
     <div class="error" id="impErr" hidden></div>
-    <p class="hint">Fungerar med de flesta receptsajter (ICA, Köket, Arla, Coop m.fl.) som märker upp sina recept enligt schema.org.</p>
+    <p class="hint">Fungerar med de flesta receptsajter (ICA, Köket, Arla, Coop m.fl.) och med recept som delats från appen.</p>
     <div class="section-title"><span>eller</span></div>
     <button class="btn block" id="manualBtn">Skriv in manuellt</button>
   `, (sheet) => {
@@ -239,6 +240,8 @@ function openAddChoice() {
       err.hidden = true;
       btn.disabled = true; btn.textContent = 'Hämtar…';
       try {
+        const sharedR = await parseRecipeLink(url);
+        if (sharedR) { openEditor({ ...sharedR, id: null }, true); toast('Delat recept. Kontrollera och spara.'); return; }
         const r = await importFromUrl(url, state.settings.proxy);
         openEditor({ ...r, id: null }, true);
         toast('Receptet hämtades. Kontrollera och spara.');
@@ -289,10 +292,17 @@ function openRecipe(id) {
     ${r.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(r.instructions)}</div>` : ''}
     ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
     ${r.sourceUrl ? `<p class="source">Källa: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.sourceUrl)}</a></p>` : ''}
-    <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="edit">Redigera</button></div>
+    <div class="actions"><button class="btn danger" id="del">Ta bort</button><button class="btn" id="share">Dela</button><button class="btn" id="edit">Redigera</button></div>
   `, (sheet) => {
     $('#plan', sheet).onclick = () => openDayPicker(id);
     $('#edit', sheet).onclick = () => openEditor(r);
+    $('#share', sheet).onclick = async () => {
+      const link = await recipeLink(r);
+      const text = `Recept: ${r.name}\nLägg in i Matsedel-appen: Nytt recept → klistra in länken.\n${link}`;
+      if (navigator.share) { try { await navigator.share({ title: r.name, text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(link); toast('Länken kopierades'); }
+      catch { openSheet(`<h2>Dela recept</h2><label class="field">Länk<textarea readonly>${esc(link)}</textarea></label>`, (sh) => $('textarea', sh).select()); }
+    };
     $('#del', sheet).onclick = async () => {
       if (!(await confirmSheet(`Ta bort "${r.name}"?`, 'Ta bort'))) return openRecipe(id);
       state.recipes = state.recipes.filter((x) => x.id !== id);
@@ -930,7 +940,14 @@ function openHousehold() {
   // Delning till appen (Android share target): ?url=... eller ?text=... med en länk
   const params = new URLSearchParams(location.search);
   const shared = params.get('url') || (params.get('text') || '').match(/https?:\/\/\S+/)?.[0];
-  if (shared) {
+  // Delad receptlänk som öppnats direkt (#r=...)
+  if (location.hash.startsWith('#r=')) {
+    try {
+      const r = await parseRecipeLink(location.hash);
+      history.replaceState(null, '', location.pathname);
+      if (r) openEditor({ ...r, id: null }, true);
+    } catch { toast('Kunde inte läsa receptlänken'); }
+  } else if (shared) {
     history.replaceState(null, '', location.pathname);
     openAddChoice();
     $('#impUrl').value = shared;
