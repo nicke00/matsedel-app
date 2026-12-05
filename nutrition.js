@@ -314,3 +314,16 @@ export function proteinType(recipe) {
   const best = Object.entries(weight).sort((a, b) => b[1] - a[1])[0];
   return best ? best[0] : 'vego';
 }
+
+// ---------- Mat eller bakverk ----------
+export const BAKE = { label: 'Bakverk', color: '#8e6bbf' };
+const BAKE_NAME = /kaka|kakor|bulle|bullar|tårta|muffins?|cupcake|bröd|limpa|frallor|scones|cookies|kladdkaka|cheesecake|brownie|biskvi|småkak|dessert|glass|pannacotta|mousse|smulpaj|äppelpaj|blåbärspaj|mazarin|semla|semlor|lussekatt|pepparkak|maräng|wienerbröd|croissant|munk|donut|pralin|tryffel|fudge|kola/;
+// Gissning: bakverk om namnet säger det, eller om det finns mjöl + socker + jäst/bakpulver och inget kött/fisk
+export function guessKind(r) {
+  const name = norm(r.name || '');
+  if (BAKE_NAME.test(name) && !/kött|kyckling|fisk|lax|skinka|ost-? ?och|pizza|smörgås/.test(name)) return 'bak';
+  const ing = (r.ingredients || []).map((i) => norm(i.name || '')).join(' | ');
+  const hasMeat = (r.ingredients || []).some((i) => { const e = lookupEntry(i.name); return e && PROTEIN_RE.some(([, re]) => re.test(e[0])); });
+  if (!hasMeat && /mjöl/.test(ing) && /socker|sirap|honung/.test(ing) && /jäst|bakpulver|bikarbonat|hjorthornssalt/.test(ing)) return 'bak';
+  return 'mat';
+}

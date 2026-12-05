@@ -12,7 +12,7 @@ async function pipe(bytes, stream) {
 export async function recipeLink(r) {
   const data = {
     v: 1, name: r.name, servings: r.servings, ingredients: r.ingredients,
-    instructions: r.instructions, sourceUrl: r.sourceUrl || '', base: r.base || null, protein: r.protein || '',
+    instructions: r.instructions, sourceUrl: r.sourceUrl || '', base: r.base || null, protein: r.protein || '', kind: r.kind || 'mat',
   };
   const raw = new TextEncoder().encode(JSON.stringify(data));
   let payload = 'j' + b64url(raw);
@@ -32,7 +32,7 @@ export async function parseRecipeLink(text) {
   if (!d || !d.name || !Array.isArray(d.ingredients)) throw new Error('Länken innehåller inget recept');
   return {
     name: String(d.name), servings: d.servings || 4, ingredients: d.ingredients,
-    instructions: d.instructions || '', sourceUrl: d.sourceUrl || '', base: d.base || null, protein: d.protein || '',
+    instructions: d.instructions || '', sourceUrl: d.sourceUrl || '', base: d.base || null, protein: d.protein || '', kind: d.kind || '',
     image: '', shared: true,
   };
 }
