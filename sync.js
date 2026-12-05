@@ -35,19 +35,21 @@ function toDocs(key, value) {
   if (key === 'shop') {
     Object.entries(value?.status || {}).forEach(([k, s]) => (out['shop:' + k] = { s }));
     (value?.extras || []).forEach((e) => (out['extra:' + e.id] = e));
+    (value?.swaps || []).forEach((e) => (out['swap:' + e.id] = e));
   }
   return out;
 }
 const familyOf = (docKey) =>
-  docKey.startsWith('recipe:') ? 'recipes' : docKey.startsWith('plan:') ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:')) ? 'shop' : null;
+  docKey.startsWith('recipe:') ? 'recipes' : docKey.startsWith('plan:') ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:') || docKey.startsWith('swap:')) ? 'shop' : null;
 
 function fromMirror(family) {
   const live = Object.entries(mirror).filter(([k, d]) => familyOf(k) === family && !d.deleted);
   if (family === 'recipes') return live.map(([, d]) => d.data);
   if (family === 'plan') return { weeks: Object.fromEntries(live.map(([k, d]) => [k.slice(5), d.data])) };
-  const shop = { status: {}, extras: [] };
+  const shop = { status: {}, extras: [], swaps: [] };
   live.forEach(([k, d]) => {
     if (k.startsWith('shop:')) shop.status[k.slice(5)] = d.data.s;
+    else if (k.startsWith('swap:')) shop.swaps.push(d.data);
     else shop.extras.push(d.data);
   });
   return shop;
@@ -186,7 +188,7 @@ async function fetchAllDocs(hh) {
   return out;
 }
 
-const EMPTY = { recipes: [], plan: { weeks: {} }, shop: { status: {}, extras: [] } };
+const EMPTY = { recipes: [], plan: { weeks: {} }, shop: { status: {}, extras: [], swaps: [] } };
 
 // Full avstämning åt båda håll: unionen av telefonens och molnets data.
 // Samma recept på båda sidor: senaste ändring (updatedAt) vinner. Något som aldrig synkats raderas inte.

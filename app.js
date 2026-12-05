@@ -57,6 +57,7 @@ async function load() {
     state.shop.status = Object.fromEntries(Object.entries(state.shop.status).map(([k, v]) => [/^\d{4}-W\d\d\|/.test(k) ? k : wk + '|' + k, v]));
     state.shop.extras.forEach((e) => (e.week ||= wk));
   }
+  state.shop.swaps ||= [];
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
     state.recipes = [exampleRecipe()];
@@ -729,6 +730,7 @@ function renderWeek(view) {
     const wk = weekKey(state.weekOffset);
     state.shop.status = Object.fromEntries(Object.entries(state.shop.status).filter(([k]) => !k.startsWith(wk + '|')));
     state.shop.extras = state.shop.extras.filter((e) => e.week !== wk);
+    state.shop.swaps = state.shop.swaps.filter((e) => e.week !== wk);
     await save('plan'); await save('shop'); render();
   };
 }
@@ -782,16 +784,23 @@ function openRecipePicker(day) {
 
 // ---------- Inköp ----------
 const spanOffsets = () => Array.from({ length: state.shopSpan }, (_, i) => state.weekOffset + i);
+// Utbytta varor i inköpslistan: gäller bara den veckan och det receptet, receptet ändras inte
+const swapKey = (s) => String(s || '').trim().toLowerCase();
+const findSwap = (week, recipeId, name) => state.shop.swaps.find((s) => s.week === week && s.recipeId === recipeId && s.from === swapKey(name));
 function shoppingItems() {
   const items = [];
-  spanOffsets().flatMap((o) => days(o)).forEach((d) => d.forEach((m) => {
+  spanOffsets().forEach((o) => days(o).forEach((d) => d.forEach((m) => {
     const r = recipeById(m.recipeId);
     if (!r) return;
+    const week = weekKey(o);
     const f = m.servings / (r.servings || 1);
-    r.ingredients.forEach((i) => items.push({ ...i, amount: i.amount != null ? i.amount * f : null, recipe: r.name }));
+    r.ingredients.forEach((i) => {
+      const sw = findSwap(week, r.id, i.name);
+      items.push({ ...i, name: sw ? sw.to : i.name, amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, swapped: !!sw });
+    });
     const b = baseIngredient(r, m.servings);
     if (b) items.push({ ...b, recipe: r.name });
-  }));
+  })));
   return mergeIngredients(items, shopInfo);
 }
 // Bockningar och egna varor sparas per vecka
@@ -815,7 +824,7 @@ function shopRow(it) {
   const st = statusOf(it.key);
   const amount = [formatAmount(it.amount), it.unit].filter(Boolean).join(' ');
   return `<div class="shop-row ${st}">
-    <div class="txt"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${esc(it.recipes.join(', '))}</small></div>
+    <div class="txt" data-swap="${esc(it.key)}" role="button" style="cursor:pointer"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${(() => { const was = [...new Set((it.src || []).filter((x) => x.swapped).map((x) => x.orig))]; return was.length ? `ersätter ${esc(was.join(', ').toLowerCase())} · ` : ''; })()}${esc(it.recipes.join(', '))}</small></div>
     <div class="seg" data-key="${esc(it.key)}">
       <button class="buy ${st === 'buy' ? 'on' : ''}" data-s="buy">Handla</button>
       <button class="have ${st === 'have' ? 'on' : ''}" data-s="have">Har hemma</button>
@@ -867,9 +876,72 @@ function renderShop(view) {
     state.shop.extras = state.shop.extras.filter((x) => x.id !== b.dataset.delExtra);
     await save('shop'); render();
   }));
+  view.querySelectorAll('[data-swap]').forEach((el) => (el.onclick = () => openSwap(items.find((i) => i.key === el.dataset.swap))));
   $('#share2', view).onclick = shareList;
   bindWeekNav(view); bindSpan(view);
   bindExtra(view);
+}
+
+// Förslag på liknande varor när man byter ut något i inköpslistan
+const SWAP_GROUPS = [
+  ['vispgrädde', 'matlagningsgrädde', 'crème fraiche', 'havregrädde', 'gräddfil', 'mellanmjölk'],
+  ['mellanmjölk', 'standardmjölk', 'lättmjölk', 'havredryck', 'mjölk'],
+  ['smör', 'margarin', 'olivolja', 'rapsolja', 'smör- och rapsolja'],
+  ['riven ost', 'parmesan', 'cheddar', 'mozzarella', 'prästost', 'västerbottensost'],
+  ['köttfärs', 'nötfärs', 'blandfärs', 'kycklingfärs', 'vegofärs', 'fläskfärs'],
+  ['kycklingfilé', 'kycklinglårfilé', 'kalkonfilé', 'quorn', 'tofu'],
+  ['pasta', 'fullkornspasta', 'spaghetti', 'penne', 'glutenfri pasta'],
+  ['ris', 'jasminris', 'basmatiris', 'fullkornsris', 'bulgur', 'quinoa', 'couscous'],
+  ['gul lök', 'rödlök', 'schalottenlök', 'purjolök'],
+  ['krossade tomater', 'passerade tomater', 'tomatpuré', 'färska tomater'],
+  ['potatis', 'sötpotatis', 'fast potatis', 'mjölig potatis'],
+  ['grädde', 'matlagningsgrädde', 'vispgrädde', 'havregrädde', 'crème fraiche'],
+  ['socker', 'farinsocker', 'strösocker', 'honung'],
+  ['lax', 'laxfilé', 'torsk', 'sej', 'regnbåge'],
+];
+function swapSuggestions(name) {
+  const n = swapKey(name);
+  const g = SWAP_GROUPS.find((grp) => grp.some((x) => n.includes(x) || x.includes(n)));
+  return g ? g.filter((x) => !n.includes(x)).slice(0, 6) : [];
+}
+
+function openSwap(it) {
+  if (!it) return;
+  const src = (it.src || []).filter((x) => x.recipeId);
+  const occ = [...new Map(src.map((x) => [x.week + '|' + x.recipeId + '|' + swapKey(x.orig), x])).values()];
+  if (!occ.length) return toast('Den här raden kan inte bytas ut');
+  const swapped = occ.filter((x) => x.swapped);
+  const orig = occ[0].orig;
+  openSheet(`
+    <h2>Byt ut ${esc(it.name)}</h2>
+    <p class="hint">Gäller bara inköpslistan för den här veckan. Själva receptet ändras inte.</p>
+    <label class="field">Ersätt med<input id="to" autocomplete="off" placeholder="T.ex. matlagningsgrädde" value=""></label>
+    ${swapSuggestions(swapped.length ? orig : it.name).length ? `<div class="chips" style="margin:-4px 0 10px">${swapSuggestions(swapped.length ? orig : it.name).map((x) => `<button type="button" class="chip small" data-sug="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+    ${occ.length > 1 ? `<div class="field" style="font-size:14px;font-weight:600;color:var(--muted)">Gäller recept</div>
+      ${occ.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-occ="${i}" checked> ${esc(x.recipe)}</label>`).join('')}` : `<p class="hint">Recept: ${esc(occ[0].recipe)}</p>`}
+    <div class="actions">${swapped.length ? `<button class="btn" id="undo">Ångra (${esc([...new Set(swapped.map((x) => x.orig))].join(', '))})</button>` : '<button class="btn" id="cancel">Avbryt</button>'}<button class="btn primary" id="ok">Byt</button></div>
+  `, (sheet) => {
+    const to = $('#to', sheet);
+    sheet.querySelectorAll('[data-sug]').forEach((b) => (b.onclick = () => { to.value = b.dataset.sug; }));
+    const cancel = $('#cancel', sheet); if (cancel) cancel.onclick = closeSheet;
+    const undo = $('#undo', sheet);
+    if (undo) undo.onclick = async () => {
+      state.shop.swaps = state.shop.swaps.filter((s) => !occ.some((x) => s.week === x.week && s.recipeId === x.recipeId && s.from === swapKey(x.orig)));
+      await save('shop'); closeSheet(); render(); toast('Ångrat');
+    };
+    $('#ok', sheet).onclick = async () => {
+      const v = tidyIngredientName(to.value.trim());
+      if (!v) return to.focus();
+      const pick = occ.filter((x, i) => { const c = sheet.querySelector(`[data-occ="${i}"]`); return !c || c.checked; });
+      for (const x of pick) {
+        const from = swapKey(x.orig);
+        state.shop.swaps = state.shop.swaps.filter((s) => !(s.week === x.week && s.recipeId === x.recipeId && s.from === from));
+        if (swapKey(v) !== from) state.shop.swaps.push({ id: uid(), week: x.week, recipeId: x.recipeId, from, to: v });
+      }
+      await save('shop'); closeSheet(); render(); toast('Utbytt i inköpslistan');
+    };
+    setTimeout(() => to.focus(), 50);
+  });
 }
 
 function extraForm() {
