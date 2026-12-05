@@ -194,6 +194,8 @@ function personalRating(r) {
 // Popularitet: personligt betyg i första hand, community-snittet som reserv
 const sortRating = (r) => personalRating(r) || community.localRating(r);
 const fmtAvg = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
+// Betyg som liten guldbricka efter receptnamnet
+const ratingPill = (avg, label) => `<span class="r-pill" role="img" aria-label="${label}: ${fmtAvg(avg)} av 5">★ ${fmtAvg(avg)}</span>`;
 
 function recipeSort(a, b) {
   if (state.sort !== 'az') {
@@ -230,8 +232,8 @@ function renderRecipes(view) {
       return `<div class="card recipe-item" data-id="${r.id}" style="--tag:${tagOf(r).color};border-left:5px solid var(--tag)">
         <div class="thumb" ${r.image ? `style="background-image:url('${esc(r.image)}')"` : ''}>${r.image ? '' : iconFor(r)}</div>
         <div class="meta">
-          <h3>${esc(r.name)}</h3>
-          <p>${r.servings} portioner${nutriShort(r)}${(() => { const pr = personalRating(r); if (pr) return ` · <span title="Ditt betyg">★ ${fmtAvg(pr.avg)}</span>`; const rt = community.localRating(r); return rt ? ` · ★ ${fmtAvg(rt.avg)} i community` : ''; })()}</p>
+          <h3><span class="r-name">${esc(r.name)}</span>${(() => { const pr = personalRating(r); if (pr) return ratingPill(pr.avg, 'Ditt betyg'); const rt = community.localRating(r); return rt ? ratingPill(rt.avg, 'Betyg i community') : ''; })()}</h3>
+          <p>${r.servings} portioner${nutriShort(r)}</p>
           ${days.length ? `<div class="days-mini">${days.map((d) => `<span>${DAYS_SHORT[d]}</span>`).join('')}</div>` : ''}
         </div>
         <button class="btn small" data-plan="${r.id}">Planera</button>
@@ -1180,7 +1182,7 @@ function renderCommunity(view, fetch = true) {
     ${community.ratingsMissing() ? '<p class="error">Betyg är inte aktiverat i databasen än. Kör filen supabase/betyg.sql i Supabase (SQL Editor).</p>' : ''}
     ${comm.items.map((x, i) => `<div class="card recipe-item" data-ci="${i}" style="--tag:${(x.kind === 'bak' ? BAKE : PROTEINS[x.protein] || PROTEINS.vego).color};border-left:5px solid var(--tag)">
       <div class="thumb">${x.data.imported ? '🔗' : iconFor(x.data)}</div>
-      <div class="meta"><h3>${esc(x.display)}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}${starsText(x)}</p>${x.isMine || community.ratingsMissing() ? '' : `<button class="chip small" data-crate="${i}" style="margin-top:4px">★ Betygsätt</button>`}</div>
+      <div class="meta"><h3><span class="r-name">${esc(x.display)}</span>${x.rating_count ? ratingPill(Number(x.rating_avg), `Betyg i community (${x.rating_count} röster)`) : ''}</h3><p class="comm-meta">${x.data.imported ? esc(x.data.source?.name || 'Extern') + ' · ' : ''}${x.isMine ? 'Ditt recept' : 'av ' + esc(x.username)}${x.data.imported ? '' : ` · ${x.data.servings || '?'} portioner${(() => { const e = estimateKcal(withBase(x.data)); return e ? ` · ≈${e.perPortion} kcal` : ''; })()}`}</p>${x.isMine || community.ratingsMissing() ? '' : `<button class="chip small" data-crate="${i}" style="margin-top:4px">★ Betygsätt</button>`}</div>
     </div>`).join('')}
     ${comm.loading ? '<p class="hint" style="text-align:center">Laddar…</p>' : ''}
     ${!comm.loading && !comm.items.length && !comm.error ? '<div class="empty"><p>Inga publika recept här än. Publicera ett eget från receptvyn!</p></div>' : ''}
