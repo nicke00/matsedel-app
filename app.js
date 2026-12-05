@@ -194,8 +194,8 @@ function personalRating(r) {
 // Popularitet: personligt betyg i första hand, community-snittet som reserv
 const sortRating = (r) => personalRating(r) || community.localRating(r);
 const fmtAvg = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
-// Betyg som liten guldbricka efter receptnamnet
-const ratingPill = (avg, label) => `<span class="r-pill" role="img" aria-label="${label}: ${fmtAvg(avg)} av 5">★ ${fmtAvg(avg)}</span>`;
+// Betyg som liten guldbricka efter receptnamnet. Starkare färg ju högre betyg: hög (4,5+), mellan (3,5+), låg (grå)
+const ratingPill = (avg, label) => `<span class="r-pill ${avg >= 4.5 ? 'r-hi' : avg >= 3.5 ? 'r-mid' : 'r-lo'}" role="img" aria-label="${label}: ${fmtAvg(avg)} av 5">★ ${fmtAvg(avg)}</span>`;
 
 function recipeSort(a, b) {
   if (state.sort !== 'az') {

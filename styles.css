@@ -28,6 +28,8 @@
   --p-bake: #8e6bbf;
   --star: #885a00;
   --star-soft: #fdf1d6;
+  --star-strong: #e0a000;
+  --on-star: #2b1d00;
   --radius: 14px;
   --tabbar: 64px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -64,6 +66,8 @@
   --p-bake: #b496e6;
   --star: #f5c451;
   --star-soft: #3b3017;
+  --star-strong: #f5c451;
+  --on-star: #2b1d00;
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -286,3 +290,5 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .recipe-item h3 { display: flex; align-items: center; gap: 6px; }
 .recipe-item h3 .r-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .r-pill { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 10px; background: var(--star-soft); color: var(--star); font-size: 13px; font-weight: 700; letter-spacing: 0; }
+.r-pill.r-hi { background: var(--star-strong); color: var(--on-star); }
+.r-pill.r-lo { background: var(--line); color: var(--muted); }
