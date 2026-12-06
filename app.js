@@ -861,9 +861,9 @@ function renderShop(view) {
   const have = items.filter((i) => statusOf(i.key) === 'have');
   const extras = weekExtras();
   const page = state.shopPage || 'buy';
-  // Egna varor ligger i samma lista som receptens, i bokstavsordning
   const byName = (a, b) => a.name.localeCompare(b.name, 'sv');
-  const rows = (list, ex) => [...list.map((i) => ({ name: i.name, html: shopRow(i) })), ...ex.map((e) => ({ name: e.name, html: extraRow(e) }))].sort(byName).map((r) => r.html).join('');
+  // egna varor först som en grupp (nära Lägg till), sedan receptens varor
+  const rows = (list, ex) => [...[...ex].sort(byName).map(extraRow), ...[...list].sort(byName).map(shopRow)].join('');
   const buyMain = buy.filter((i) => !i.optional), buyOpt = buy.filter((i) => i.optional);
   const exBuy = extras.filter((e) => !e.have), exHave = extras.filter((e) => e.have);
   const nBuy = buyMain.length + exBuy.length, nHave = have.length + exHave.length;
