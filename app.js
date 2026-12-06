@@ -844,38 +844,44 @@ function shopRow(it) {
   </div>`;
 }
 
+function extraRow(e) {
+  return `<div class="shop-row ${e.have ? 'have' : 'buy'}">
+    <div class="txt"><b>${esc(e.name)}</b><small>Egen vara</small></div>
+    <div class="seg" data-extra="${e.id}">
+      <button class="buy ${!e.have ? 'on' : ''}" data-s="buy">Handla</button>
+      <button class="have ${e.have ? 'on' : ''}" data-s="have">Har hemma</button>
+    </div>
+    <button class="stepper" data-del-extra="${e.id}" aria-label="Ta bort">×</button>
+  </div>`;
+}
+
 function renderShop(view) {
   const items = shoppingItems();
   const buy = items.filter((i) => statusOf(i.key) === 'buy');
   const have = items.filter((i) => statusOf(i.key) === 'have');
   const extras = weekExtras();
-  if (!items.length && !extras.length) {
-    view.innerHTML = weekNavHtml() + spanHtml() + `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` + extraForm();
-    bindExtra(view); bindWeekNav(view); bindSpan(view);
-    return;
-  }
+  const page = state.shopPage || 'buy';
+  // Egna varor ligger i samma lista som receptens, i bokstavsordning
+  const byName = (a, b) => a.name.localeCompare(b.name, 'sv');
+  const rows = (list, ex) => [...list.map((i) => ({ name: i.name, html: shopRow(i) })), ...ex.map((e) => ({ name: e.name, html: extraRow(e) }))].sort(byName).map((r) => r.html).join('');
+  const buyMain = buy.filter((i) => !i.optional), buyOpt = buy.filter((i) => i.optional);
+  const exBuy = extras.filter((e) => !e.have), exHave = extras.filter((e) => e.have);
+  const nBuy = buyMain.length + exBuy.length, nHave = have.length + exHave.length;
+  const tab = (k, n, label) => `<button type="button" class="pill ${k}" data-page="${k}" aria-pressed="${page === k}" style="border:0;font:inherit;font-weight:700;cursor:pointer;${page === k ? '' : 'opacity:.45'}">${n} ${label}</button>`;
+  const empty = !items.length && !extras.length;
   view.innerHTML = `
     ${weekNavHtml()}${spanHtml()}
     ${state.shopSpan > 1 ? `<p class="hint" style="margin-top:-4px">Sammanlagt v.${isoWeek(mondayOf(state.weekOffset)).week}–${isoWeek(mondayOf(state.weekOffset + state.shopSpan - 1)).week}</p>` : ''}
-    <div class="summary">
-      <div class="pill buy">${buy.filter((i) => !i.optional).length + extras.filter((e) => !e.have).length} att handla</div>
-      <div class="pill have">${have.length + extras.filter((e) => e.have).length} har hemma</div>
-    </div>
-    ${buy.some((i) => !i.optional) ? `<div class="section-title"><span>Att handla</span></div><div class="card">${buy.filter((i) => !i.optional).map(shopRow).join('')}</div>` : ''}
-    ${buy.some((i) => i.optional) ? `<div class="section-title"><span>Tillbehör (valfritt)</span></div><div class="card" style="opacity:.75">${buy.filter((i) => i.optional).map(shopRow).join('')}</div>` : ''}
-    ${extras.length ? `<div class="section-title"><span>Övrigt</span></div><div class="card">${extras.map((e) => `
-      <div class="shop-row ${e.have ? 'have' : 'buy'}">
-        <div class="txt"><b>${esc(e.name)}</b></div>
-        <div class="seg" data-extra="${e.id}">
-          <button class="buy ${!e.have ? 'on' : ''}" data-s="buy">Handla</button>
-          <button class="have ${e.have ? 'on' : ''}" data-s="have">Har hemma</button>
-        </div>
-        <button class="stepper" data-del-extra="${e.id}" aria-label="Ta bort">×</button>
-      </div>`).join('')}</div>` : ''}
     ${extraForm()}
-    ${have.length ? `<div class="section-title"><span>Har hemma</span></div><div class="card">${have.map(shopRow).join('')}</div>` : ''}
-    <div class="actions"><button class="btn primary" id="share2">${ICON.share.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Dela inköpslistan</button></div>
+    ${empty ? `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` : `
+    <div class="summary" role="tablist" style="margin-top:12px">${tab('buy', nBuy, 'att handla')}${tab('have', nHave, 'har hemma')}</div>
+    ${page === 'buy' ? `
+      ${nBuy ? `<div class="card" style="margin-top:12px">${rows(buyMain, exBuy)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Allt är bockat som hemma 🎉</p>'}
+      ${buyOpt.length ? `<div class="section-title"><span>Tillbehör (valfritt)</span></div><div class="card" style="opacity:.75">${rows(buyOpt, [])}</div>` : ''}
+      <div class="actions"><button class="btn primary" id="share2">${ICON.share.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Dela inköpslistan</button></div>`
+    : nHave ? `<div class="card" style="margin-top:12px">${rows(have, exHave)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Inget markerat som hemma än.</p>'}`}
   `;
+  view.querySelectorAll('[data-page]').forEach((b) => (b.onclick = () => { state.shopPage = b.dataset.page; render(); }));
   view.querySelectorAll('.seg[data-key] button').forEach((b) => (b.onclick = async () => {
     state.shop.status[sk(b.parentElement.dataset.key)] = b.dataset.s;
     await save('shop'); render();
@@ -890,7 +896,7 @@ function renderShop(view) {
     await save('shop'); render();
   }));
   view.querySelectorAll('[data-swap]').forEach((el) => (el.onclick = () => openSwap(items.find((i) => i.key === el.dataset.swap))));
-  $('#share2', view).onclick = shareList;
+  const sh = $('#share2', view); if (sh) sh.onclick = shareList;
   bindWeekNav(view); bindSpan(view);
   bindExtra(view);
 }
