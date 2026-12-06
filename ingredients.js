@@ -16,6 +16,9 @@ const UNITS = {
   knippe: {}, påse: {}, påsar: { as: 'påse' }, skiva: {}, skivor: { as: 'skiva' },
   ask: {}, askar: { as: 'ask' }, flaska: {}, tärning: {}, tärningar: { as: 'tärning' },
   bit: {}, bitar: { as: 'bit' }, kvist: {}, kvistar: { as: 'kvist' },
+  port: {}, portion: { as: 'port' }, portioner: { as: 'port' }, 'port.': { as: 'port' },
+  skvätt: {}, skvättar: { as: 'skvätt' }, droppe: {}, droppar: { as: 'droppe' }, näve: {}, nävar: { as: 'näve' },
+  blad: {}, stjälk: {}, stjälkar: { as: 'stjälk' }, huvud: {}, huvuden: { as: 'huvud' }, krm: { fam: 'vol', f: 1, keep: true },
   // engelska varianter från utländska receptsidor
   tbsp: { conv: ['msk', 1] }, tsp: { conv: ['tsk', 1] },
   cup: { conv: ['dl', 2.4] }, cups: { conv: ['dl', 2.4] },
@@ -168,4 +171,24 @@ export function mergeIngredients(items, resolve = () => null) {
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+}
+
+// Ungefärlig mängd per portion, för att räkna om "4 port ris" till gram i inköpslistan
+const PORTION_G = [[/ris\b|risotto|jasmin|basmati/, 70], [/pasta|spagetti|spaghetti|penne|makaron|tagliatelle|fusilli|farfalle/, 100], [/nudlar/, 80], [/couscous|bulgur|quinoa|matvete|korngryn/, 60], [/potatis/, 200], [/mos\b/, 200]];
+
+// Rätta rader där enheten hamnat i namnet ("Port ris" utan enhet -> 'port' + "ris")
+// och räkna om portioner till gram när varan har en känd portionsstorlek.
+export function normalizeIngredient(i) {
+  let { amount, unit, name } = i;
+  name = String(name || '').trim();
+  if (!unit) {
+    const m = name.match(/^([A-Za-zåäöÅÄÖ]+\.?)\s+(.+)$/);
+    if (m && UNITS[m[1].toLowerCase().replace(/\.$/, '')] && !UNITS[m[1].toLowerCase().replace(/\.$/, '')].conv) { unit = canonicalUnit(m[1].replace(/\.$/, '')); name = m[2]; }
+  }
+  else name = name.replace(/^(port|portion|portioner)\.?\s+/i, ''); // "300 g Port ris"
+  if (canonicalUnit(unit) === 'port' && amount != null) {
+    const hit = PORTION_G.find(([re]) => re.test(name.toLowerCase()));
+    if (hit) { amount = amount * hit[1]; unit = 'g'; }
+  }
+  return { ...i, amount, unit, name };
 }

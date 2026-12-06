@@ -152,13 +152,50 @@ const TABLE = {
   'glass|vaniljglass': [200, 3.5, 0.6, 0],
   // --- Försumbart (räknas inte) ---
   'buljong|fond|buljongtärning|kycklingfond|grönsaksfond|kalvfond|vatten|salt|flingsalt|peppar|svartpeppar|vitpeppar|krydda|kryddor|kryddmix|tacokrydda|paprikapulver|curry|currypulver|spiskummin|kummin|kanel|kardemumma|muskot|nejlika|oregano|timjan|basilika|rosmarin|dragon|persilja|dill|gräslök|koriander|mynta|lagerblad|chiliflakes|chilipulver|cayennepeppar|gurkmeja|garam masala|vinäger|ättika|vitvinsvinäger|balsamvinäger|bakpulver|bikarbonat|jäst|vaniljsocker|vanilj|gelatin|citronskal|limeskal|worcestershiresås|tabasco|vitt vin|rött vin|vin|öl': [0, 0, 1.0, 0],
+  // --- Utökat register (2026-12-06): fler vanliga varor i svenska recept ---
+  'chili|chilifrukt|röd chili|grön chili|jalapeño|jalapeños|habanero': [40, 2, 0, 15],
+  'västerbottensost|gruyère|grevéost|herrgårdsost|emmentaler|manchego|pecorino|gouda|edamer|brie|chèvre|getost|blåmögelost|gorgonzola|grana padano': [400, 27, 0.45, 0],
+  'cottage cheese|kvarg|skyr|grekisk yoghurt|turkisk yoghurt|matlagningsyoghurt': [90, 10, 1.05, 0],
+  'pärlsocker|rörsocker|muscovadosocker|kokossocker': [390, 0, 0.85, 0],
+  'pinjenötter|solroskärnor|pumpakärnor|linfrön|chiafrön|hampafrön|pistagenötter|pekannötter|paranötter|macadamianötter': [580, 20, 0.6, 0],
+  'sweet chilisås|sweet chili|chilisås|sriracha|sambal oelek|harissa|gochujang|chipotlepasta|currypasta|röd currypasta|grön currypasta|tomatpesto': [150, 2, 1.1, 0],
+  'tahini|jordnötssmör|mandelsmör': [600, 20, 1.0, 0],
+  'aioli|bearnaisesås|hollandaisesås|tzatziki|guacamole|salsa|dressing|vinägrett|caesardressing|tapenade|hummus|baba ganoush': [250, 3, 1.0, 0],
+  'bbq-sås|bbqsås|grillsås|teriyakisås|hoisinsås|ostronsås|fisksås|chutney|mangochutney|soja light|ketjap manis': [150, 2, 1.15, 0],
+  'soltorkade tomater|oliver|kalamataoliver|kapris|cornichons|inlagd gurka|syltlök|pickles|rostad paprika': [120, 2, 0, 0],
+  'haricots verts|bondbönor|edamamebönor|sojabönor|vaxbönor|bönor i tomatsås|borlottibönor|cannellinibönor|pintobönor': [80, 7, 0, 0],
+  'ostronsvamp|shiitake|portabello|trattkantareller|karljohansvamp|skogssvamp|svampmix': [30, 3, 0, 0],
+  'fänkål|blekselleri|selleri|sparris|kronärtskocka|rädisor|rädisa|pak choi|mangold|endive|vattenkrasse|kålrabbi|jordärtskocka|rotfrukter|majrova|savoykål|salladskål|böngroddar|sockerärtor': [25, 2, 0, 100],
+  'pumpa|butternutpumpa|hokkaidopumpa|squash': [35, 1, 0, 800],
+  'granatäpple|kiwi|melon|vattenmelon|honungsmelon|persika|nektarin|plommon|vindruvor|druvor|fikon|aprikos|aprikoser|körsbär|passionsfrukt|papaya|clementin|clementiner|mandarin|grapefrukt|rabarber|krusbär|vinbär|björnbär|tranbär': [50, 1, 0, 120],
+  'torkade aprikoser|torkade tranbär|torkade fikon|katrinplommon|torkad frukt': [280, 3, 0, 0],
+  'kokosflingor|riven kokos|kokos': [660, 6, 0.35, 0],
+  'filodeg|pajdeg|pizzadeg|smördeg|mördeg|wrap|wraps|tortilla|pitabröd|naanbröd|baguette|ciabatta|surdegsbröd|rostbröd|fralla|frallor|tunnbröd|korvbröd|levain|focaccia|bröd': [270, 8, 0, 60],
+  'gnocchi|ravioli|tortellini|färsk pasta|färsk lasagne': [180, 6, 0, 0],
+  'glasnudlar|udonnudlar|ramennudlar|risnudlar|äggnudlar|sobanudlar|vetenudlar|nudlar': [350, 10, 0, 0],
+  'polenta|mannagryn|majsmjöl|rismjöl|mandelmjöl|kokosmjöl|grahamsmjöl|fullkornsmjöl|havremjöl|dinkelmjöl|rågmjöl|speltmjöl|durumvete|semolina': [350, 11, 0.55, 0],
+  'risottoris|arborioris|sushiris|fullkornsris|vildris|råris|jasminris|basmatiris|parboiled ris': [350, 7, 0.85, 0],
+  'matvete|korngryn|dinkel|bovete|hirs|freekeh': [350, 12, 0.8, 0],
+  'fiskpinnar|fiskbullar|surimi|crabsticks': [170, 11, 0, 0],
+  'rökt lax|gravad lax|varmrökt lax|kallrökt lax|lax i skivor': [200, 22, 0, 0],
+  'ansjovis|sardeller|sardiner|kaviar|löjrom|stenbitsrom|rom|matjessill|inlagd sill|sill': [200, 15, 0, 0],
+  'kycklingvingar|kycklingben|hel kyckling|kalkonfilé|kalkonbröst|kalkon|anka|ankbröst|anklår|majskyckling': [190, 21, 0, 0],
+  'pulled pork|revbensspjäll|fläskytterfilé|fläskkotlett|kotletter|fläsksida|pancetta|prosciutto|serranoskinka|parmaskinka|lufttorkad skinka|kokt skinka|rökt skinka|salsiccia|medisterkorv|grillkorv|wienerkorv|kabanoss|isterband|rökt korv|frukostkorv|bratwurst|nduja': [280, 16, 0, 0],
+  'lammstek|lammfilé|lammracks|lammkotletter|lammkött|lammbog|älgfärs|viltfärs|hjortfärs|renskav|älgkött|hjortkött|rådjur|vildsvin|viltkött': [170, 21, 0, 0],
+  'oxbringa|fransyska|rostbiff|ryggbiff|flankstek|lövbiff|grytbitar|innanlår|tjälknöl|kalvfilé|kalvkött|kalvfärs|nötkött|högrevsfärs|biff|biffkött|oxkött|entrecôte|ribeye|sirloin|picanha|black angus': [170, 21, 0, 0],
+  'tempeh|seitan|sojabitar|sojastrimlor|oumph|vegobitar|vegokorv|vegobullar|sojafärs|ärtprotein|formbar vegofärs': [180, 18, 0, 0],
+  'mandelmassa|marsipan|nutella|kolasås|dulce de leche|lemon curd|chokladknappar|chokladbitar|vit choklad|blockchoklad|kakaonibs|strössel|digestivekex|mariekex|ballerinakex|havrekex|kex': [460, 6, 0.9, 0],
+  'kondenserad mjölk|kondensmjölk|mjölkpulver': [320, 8, 1.3, 0],
+  'kokosolja|sesamolja|jordnötsolja|solrosolja|tryffelolja|chiliolja|avokadoolja|stekfett|ghee|smält smör|flytande margarin|matfett': [880, 0, 0.92, 0],
+  'äppelcidervinäger|risvinäger|sherryvinäger|rödvinsvinäger|champagnevinäger|äppelcidervinäger|mirin|sake': [20, 0, 1.0, 0],
+  'grönsaksbuljong|köttbuljong|kycklingbuljong|hönsbuljong|fiskbuljong|oxfond|fiskfond|hummerfond|svampfond|skaldjursfond|viltfond|buljongpulver|köttbuljongtärning|kycklingbuljongtärning|grönsaksbuljongtärning|fiskbuljongtärning|kalvbuljong|rödvin|vitvin|torrt vitt vin|rosévin|portvin|marsala|sherry|cognac|konjak|kryddpeppar|anis|stjärnanis|fänkålsfrö|senapsfrö|kryddnejlika|saffran|vaniljstång|vaniljpulver|cajunkrydda|zaatar|ras el hanout|fem kryddor|rökt paprikapulver|kycklingkrydda|grillkrydda|örtsalt|citronpeppar|mejram|salvia|chilipeppar|torkad timjan|torkad oregano|torkad basilika|lökpulver|vitlökspulver|ingefärspulver|korianderfrö|fänkål frö|kummin|svartkummin|sumak|bbq-krydda|pizzakrydda|gulaschkrydda|currykrydda|chilikrydda|pepparrot|wasabi|gelatinblad|agar agar|citronsyra|pektin|natron|hjorthornssalt|vaniljextrakt|mandelessens|rosenvatten|kaffe|espresso|te|isbitar': [0, 0, 1.0, 0],
 };
 
 // ---------- Uppslag ----------
 const ENTRIES = [];
 for (const [keys, v] of Object.entries(TABLE)) for (const k of keys.split('|')) ENTRIES.push([k, v]);
 
-const norm = (s) => s.toLowerCase().replace(/['´`]e/g, 'e').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i')
+const norm = (s) => s.toLowerCase().replace(/['´`]e/g, 'e').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i').replace(/[ôò]/g, 'o').replace(/[àâ]/g, 'a').replace(/ç/g, 'c')
   .replace(/\(.*?\)/g, ' ').replace(/\b(färska?|frysta?|finhackade?|hackade?|skivade?|tärnade?|rivna?|riven|rensade?|skalade?|ekologiska?)\s/g, ' ').replace(/[^a-zåäö0-9% -]/g, ' ').replace(/\s+/g, ' ').trim();
 for (const e of ENTRIES) e[0] = norm(e[0]);
 ENTRIES.sort((a, b) => b[0].length - a[0].length); // längsta nyckelord först
@@ -273,6 +310,7 @@ function grams(ing, v) {
   if (VOL_ML[u]) return a * VOL_ML[u] * (v[2] || 1);
   if (PACK_G[u]) return a * (v[3] || PACK_G[u]);
   if (u === 'klyfta') return a * 5;
+  if (u === 'port') return a * 75; // portion torrvara (ris, pasta) ungefär
   if (u === 'skiva') return a * 20;
   if (u === 'nypa' || u === 'kvist' || u === 'knippe' || u === 'kruka') return 0;
   if (!u || u === 'st') return a * (v[3] || 100);

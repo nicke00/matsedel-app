@@ -1,5 +1,5 @@
 import { storage } from './storage.js';
-import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients } from './ingredients.js';
+import { parseIngredientLine, formatIngredient, formatAmount, mergeIngredients, normalizeIngredient } from './ingredients.js';
 import { importFromUrl, parseRecipeFromHtml } from './importer.js';
 import { estimateKcal, shopInfo, proteinType, PROTEINS, BAKE, guessKind } from './nutrition.js';
 // Färg och etikett: bakverk har egen färg, mat färgas efter protein
@@ -9,7 +9,7 @@ import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
-import { tidyInstructions, tidyIngredientName, splitIngredientName, shopName } from './tidy.js';
+import { tidyInstructions, tidyIngredientName, splitIngredientName, shopName, ingredientHeading } from './tidy.js';
 import { usernameProblem, recipeProblem, commentProblem, RULES } from './moderation.js';
 // Bara egna recept får publiceras: inte importerade från webben eller delade/kopierade från andra
 const canPublish = (r) => !r.shared;
@@ -341,6 +341,9 @@ function openPasteHtml(url) {
   });
 }
 
+// Ingrediensrad i receptvyn; rubriker ("Till servering") visas som underrubrik
+const ingLi = (i) => { const h = ingredientHeading(i); return h ? `<li style="list-style:none;margin:10px 0 2px -18px;font-weight:600;color:var(--muted);font-size:13px">${esc(h.title)}</li>` : `<li>${esc(formatIngredient(i))}</li>`; };
+
 function openRecipe(id) {
   const r = recipeById(id);
   if (!r) return;
@@ -359,7 +362,7 @@ function openRecipe(id) {
     </div>
     <button class="btn primary block" id="plan">Välj dagar</button>
     <div class="section-title"><span>Ingredienser</span></div>
-    <ul class="detail-list">${r.ingredients.map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
+    <ul class="detail-list">${r.ingredients.map(ingLi).join('')}</ul>
     ${r.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(r.instructions)}</div>` : ''}
     ${r.imageCredit ? `<p class="source">Bild: <a href="${esc(r.imageCredit.url)}" target="_blank" rel="noopener">${esc(r.imageCredit.text)}</a></p>` : ''}
     ${r.notes ? `<div class="section-title"><span>Mina anteckningar</span></div><div class="card instructions">${esc(r.notes)}</div>` : ''}
@@ -794,14 +797,18 @@ function shoppingItems() {
     if (!r) return;
     const week = weekKey(o);
     const f = m.servings / (r.servings || 1);
-    r.ingredients.forEach((i) => {
-      const sw = findSwap(week, r.id, i.name);
+    let optionalSection = false; // rader under "Till servering", "Tillbehör" m.m.
+    r.ingredients.forEach((i0) => {
+      const head = ingredientHeading(i0);
+      if (head) { optionalSection = head.optional; return; } // rubrik, ingen vara
+      const i = normalizeIngredient(i0);
+      const sw = findSwap(week, r.id, i0.name);
       const split = sw ? null : splitIngredientName(i.name, i.amount);
       if (split?.items) { // flera varor utan mängd, t.ex. serveringsförslag: egna valfria rader
-        split.items.forEach((n) => items.push({ name: n, amount: null, unit: '', recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), optional: true }));
+        split.items.forEach((n) => items.push({ name: n, amount: null, unit: '', recipe: r.name, recipeId: r.id, week, orig: i0.name, origLine: formatIngredient(i0), optional: true }));
         return;
       }
-      items.push({ ...i, name: sw ? sw.to : shopName(i.name), amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i.name, origLine: formatIngredient(i), swapped: !!sw });
+      items.push({ ...i, name: sw ? sw.to : shopName(i.name), amount: i.amount != null ? i.amount * f : null, recipe: r.name, recipeId: r.id, week, orig: i0.name, origLine: formatIngredient(i0), swapped: !!sw, optional: optionalSection });
     });
     const b = baseIngredient(r, m.servings);
     if (b) items.push({ ...b, recipe: r.name });
@@ -1438,7 +1445,7 @@ function openCommunityRecipe(x) {
     ` : `
       <button class="btn primary block" id="save">Spara en kopia hos mig</button>
       <div class="section-title"><span>Ingredienser</span></div>
-      <ul class="detail-list">${(d.ingredients || []).map((i) => `<li>${esc(formatIngredient(i))}</li>`).join('')}</ul>
+      <ul class="detail-list">${(d.ingredients || []).map(ingLi).join('')}</ul>
       ${d.instructions ? `<div class="section-title"><span>Gör så här</span></div><div class="card instructions">${esc(d.instructions)}</div>` : ''}
     `}
     ${ratingBlock(x)}

@@ -75,3 +75,14 @@ export function splitIngredientName(raw, amount = null) {
 export function shopName(raw) {
   return sentence(splitIngredientName(raw, 1).name.replace(LEAD_ADJ, '')) || sentence(raw);
 }
+
+// Rubrikrader bland ingredienserna ("Till servering", "Sås:", "Topping") är inga varor
+const HEAD_RE = /^(till servering|servering|serveras med|servera med|att servera|tillbehör|garnering|till garnering|garnityr|topping|toppning|sås|såsen|dressing|marinad|fyllning|deg|degen|smet|glasyr|frosting|kräm|botten|täcke|crumble|smul|till pensling|pensling|gräddsås|salsa|röra|till stekning|till formen|till sallad)$/i;
+const OPTIONAL_HEAD = /servering|serveras|servera|tillbehör|garner|garnityr/i;
+export function ingredientHeading(i) {
+  if (!i || i.amount != null) return null;
+  const n = squeeze(String(i.name || '')).replace(/[:.]+$/, '');
+  if (!n) return null;
+  if (/:$/.test(String(i.name).trim()) || HEAD_RE.test(n)) return { title: cap(n.toLocaleLowerCase('sv-SE')), optional: OPTIONAL_HEAD.test(n) };
+  return null;
+}
