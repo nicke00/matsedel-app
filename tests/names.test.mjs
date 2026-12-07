@@ -67,3 +67,9 @@ test('enhetsförkortningar tolkas', () => {
 test('registret känner igen vanliga varor', () => {
   for (const n of ['västerbottensost', 'pinjenötter', 'sambal oelek', 'tahini', 'grönsaksbuljong', 'haricots verts', 'soltorkade tomater', 'halloumi', 'kalkonfilé', 'chorizo', 'gnocchi', 'risnudlar', 'sötpotatis', 'cottage cheese']) assert.ok(shopInfo(n), n);
 });
+
+import { isSaltOrPepper } from '../tidy.js';
+test('salt och peppar filtreras, andra kryddor inte', () => {
+  for (const n of ['Salt', 'peppar', 'Salt och peppar', 'salt & peppar', 'Svartpeppar', 'nymalen svartpeppar', 'Havssalt', 'flingsalt', 'Vitpeppar', 'salt, efter smak', 'Salt och svartpeppar']) assert.ok(isSaltOrPepper(n), n);
+  for (const n of ['Citronpeppar', 'Kryddpeppar', 'Cayennepeppar', 'Örtsalt', 'Saltgurka', 'Paprika', 'Rosépeppar', 'salt pasta', 'Lakritssalt']) assert.equal(isSaltOrPepper(n), false, n);
+});

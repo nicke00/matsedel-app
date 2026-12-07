@@ -9,7 +9,7 @@ import * as sync from './sync.js';
 import { iconFor, shrink } from './images.js';
 import { recipeLink, parseRecipeLink } from './share.js';
 import * as community from './community.js';
-import { tidyInstructions, tidyIngredientName, splitIngredientName, shopName, ingredientHeading } from './tidy.js';
+import { tidyInstructions, tidyIngredientName, splitIngredientName, shopName, ingredientHeading, isSaltOrPepper } from './tidy.js';
 import { usernameProblem, recipeProblem, commentProblem, RULES } from './moderation.js';
 // Bara egna recept får publiceras: inte importerade från webben eller delade/kopierade från andra
 const canPublish = (r) => !r.shared;
@@ -878,6 +878,7 @@ function shoppingItems() {
     r.ingredients.forEach((i0) => {
       const head = ingredientHeading(i0);
       if (head) { optionalSection = head.optional; return; } // rubrik, ingen vara
+      if (isSaltOrPepper(i0.name)) return; // salt och peppar handlas inte
       const i = normalizeIngredient(i0);
       const sw = findSwap(week, r.id, i0.name);
       const split = sw ? null : splitIngredientName(i.name, i.amount);

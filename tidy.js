@@ -86,3 +86,11 @@ export function ingredientHeading(i) {
   if (/:$/.test(String(i.name).trim()) || HEAD_RE.test(n)) return { title: cap(n.toLocaleLowerCase('sv-SE')), optional: OPTIONAL_HEAD.test(n) };
   return null;
 }
+
+// Salt och peppar finns alltid hemma: tas inte med i inköpslistan (receptet ändras inte)
+const BASIC_WORDS = new Set(['salt', 'peppar', 'svartpeppar', 'vitpeppar', 'havssalt', 'flingsalt', 'grovsalt', 'bordssalt', 'finsalt', 'mineralsalt',
+  'och', '&', '+', 'nymalen', 'nymald', 'malen', 'mald', 'grovmalen', 'efter', 'smak', 'lite', 'en', 'nypa', 'krm']);
+export function isSaltOrPepper(name) {
+  const words = String(name || '').toLocaleLowerCase('sv-SE').replace(/\(.*?\)/g, ' ').replace(/,.*$/, '').split(/[\s/]+/).filter(Boolean);
+  return words.length > 0 && words.some((w) => /salt|peppar/.test(w)) && words.every((w) => BASIC_WORDS.has(w));
+}
