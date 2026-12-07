@@ -1554,6 +1554,13 @@ function openCommunityRecipe(x) {
 }
 
 // ---------- Start ----------
+// Startskärmen tonas bort när första vyn är ritad
+function hideSplash() {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  requestAnimationFrame(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 260); });
+}
+
 (async function start() {
   await load();
   sync.initSync({
@@ -1568,6 +1575,7 @@ function openCommunityRecipe(x) {
     save('recipes');
   }
   setTab(state.tab);
+  hideSplash();
   // Delning till appen (Android share target): ?url=... eller ?text=... med en länk
   const params = new URLSearchParams(location.search);
   const shared = params.get('url') || (params.get('text') || '').match(/https?:\/\/\S+/)?.[0];
