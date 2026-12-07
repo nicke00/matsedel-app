@@ -58,6 +58,11 @@ async function load() {
     state.shop.extras.forEach((e) => (e.week ||= wk));
   }
   state.shop.swaps ||= [];
+  // Egna varor som inte bockats som hemma eller tagits bort följer med till den nya veckan
+  const nowWk = weekKey(0);
+  let moved = false;
+  state.shop.extras.forEach((e) => { if (!e.have && e.week < nowWk) { e.week = nowWk; moved = true; } });
+  if (moved) await storage.set('shop', state.shop);
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
     state.recipes = [exampleRecipe()];
@@ -746,16 +751,9 @@ function openCopyDay(day) {
   const draw = (sheet) => {
     $('#tw', sheet).innerHTML = [-1, 0, 1, 2].map((o) => `<button class="day-chip ${o === target ? 'on' : ''}" data-w="${o}">${o === 0 ? 'Denna' : o === 1 ? 'Nästa' : o === -1 ? 'Förra' : 'v.' + isoWeek(mondayOf(o)).week}</button>`).join('');
     sheet.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { target = +b.dataset.w; draw(sheet); }));
-  };
-  openSheet(`
-    <h2>Kopiera ${DAYS[day].toLowerCase()}</h2>
-    <p class="hint">${esc(names.join(', '))}</p>
-    <div class="section-title"><span>Till vecka</span></div>
-    <div class="day-chips" id="tw" style="grid-template-columns:repeat(4,1fr)"></div>
-    <div class="section-title"><span>Till dag</span></div>
-    <div class="day-chips">${DAYS_SHORT.map((d, i) => `<button class="day-chip" data-d="${i}">${d}</button>`).join('')}</div>
-  `, (sheet) => {
-    draw(sheet);
+    // prick på dagar i målveckan som redan har mat
+    const planned = days(target).map((d) => d.length > 0);
+    $('#td', sheet).innerHTML = DAYS_SHORT.map((d, i) => `<button class="day-chip" data-d="${i}">${d}${planned[i] ? '<i aria-label="har redan mat" style="display:block;width:5px;height:5px;border-radius:50%;background:var(--orange);margin:3px auto -8px"></i>' : ''}</button>`).join('');
     sheet.querySelectorAll('[data-d]').forEach((b) => (b.onclick = async () => {
       const to = +b.dataset.d;
       days(target)[to].push(...days(from)[day].map((m) => ({ ...m, id: uid() })));
@@ -763,7 +761,15 @@ function openCopyDay(day) {
       closeSheet(); render();
       toast(`Kopierat till ${DAYS[to].toLowerCase()} ${weekLabel(target).toLowerCase()}`);
     }));
-  });
+  };
+  openSheet(`
+    <h2>Kopiera ${DAYS[day].toLowerCase()}</h2>
+    <p class="hint">${esc(names.join(', '))}</p>
+    <div class="section-title"><span>Till vecka</span></div>
+    <div class="day-chips" id="tw" style="grid-template-columns:repeat(4,1fr)"></div>
+    <div class="section-title"><span>Till dag</span></div>
+    <div class="day-chips" id="td"></div>
+  `, (sheet) => draw(sheet));
 }
 
 function openRecipePicker(day) {
