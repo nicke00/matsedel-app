@@ -696,7 +696,7 @@ function renderWeek(view) {
   view.innerHTML = `
     ${weekNavHtml()}
   ` + DAYS.map((day, i) => `
-    <div class="day ${i === todayIdx ? 'today' : ''}">
+    <div class="day ${i === todayIdx ? 'today' : ''}" data-dayidx="${i}">
       <div class="day-head">
         <h3>${day}<small>${dates[i].getDate()}/${dates[i].getMonth() + 1}</small></h3>
         <span class="row">${days()[i].length ? `<button class="add-meal" data-copy="${i}" aria-label="Kopiera dagen">Kopiera</button>` : ''}<button class="add-meal" data-add="${i}">+ Lägg till</button></span>
@@ -704,7 +704,7 @@ function renderWeek(view) {
       ${days()[i].map((m) => {
         const r = recipeById(m.recipeId);
         if (!r) return '';
-        return `<div class="meal">
+        return `<div class="meal" data-drag="${m.id}" data-from="${i}" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none">
           <i class="dot" style="background:${tagOf(r).color}" title="${tagOf(r).label}"></i>
           <span class="name" data-open="${r.id}">${esc(r.name)}${(() => { const e = estimateKcal(withBase(r)); const parts = [r.base ? 'med ' + esc(baseName(r)) : '', e ? `≈${e.perPortion} kcal/port` : ''].filter(Boolean); return parts.length ? `<small class="with">${parts.join(' · ')}</small>` : ''; })()}</span>
           <span class="portions">
@@ -718,6 +718,7 @@ function renderWeek(view) {
     </div>`).join('') + (count ? '<button class="btn block danger" id="clearWeek">Töm veckan</button>' : '');
 
   bindWeekNav(view);
+  bindMealDrag(view);
   view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => openCopyDay(+b.dataset.copy)));
   view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openRecipePicker(+b.dataset.add)));
   view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openRecipe(b.dataset.open)));
@@ -741,6 +742,72 @@ function renderWeek(view) {
     state.shop.swaps = state.shop.swaps.filter((e) => e.week !== wk);
     await save('plan'); await save('shop'); render();
   };
+}
+
+// Håll inne på en rätt och dra den till en annan dag. Kort tryck och vanlig scrollning fungerar som vanligt.
+function bindMealDrag(view) {
+  let drag = null, timer = null, start = null, swallowClick = false;
+  const HOLD_MS = 350, SLOP = 8;
+  const dayAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-dayidx]');
+  const mark = (el) => view.querySelectorAll('[data-dayidx]').forEach((d) => {
+    const on = d === el && +d.dataset.dayidx !== drag.from;
+    d.style.outline = on ? '2px dashed var(--green)' : '';
+    d.style.outlineOffset = on ? '4px' : '';
+    d.style.borderRadius = on ? '12px' : '';
+  });
+  const stopTouchScroll = (e) => { if (drag) e.preventDefault(); };
+  const cancel = () => { clearTimeout(timer); timer = null; start = null; };
+  const finish = async (e) => {
+    cancel();
+    if (!drag) return;
+    const { el, ghost, from, id } = drag;
+    const target = dayAt(e.clientX, e.clientY);
+    ghost.remove(); el.style.opacity = '';
+    view.querySelectorAll('[data-dayidx]').forEach((d) => { d.style.outline = ''; });
+    document.removeEventListener('touchmove', stopTouchScroll);
+    drag = null; swallowClick = true; setTimeout(() => (swallowClick = false), 300);
+    const to = target ? +target.dataset.dayidx : from;
+    if (to === from) return;
+    const m = days()[from].find((x) => x.id === id);
+    if (!m) return;
+    days()[from] = days()[from].filter((x) => x.id !== id);
+    days()[to].push(m);
+    await save('plan'); render();
+    toast(`Flyttad till ${DAYS[to].toLowerCase()}`);
+  };
+  view.querySelectorAll('[data-drag]').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || e.target.closest('button')) return;
+      start = { x: e.clientX, y: e.clientY };
+      timer = setTimeout(() => {
+        const r = el.getBoundingClientRect();
+        const ghost = el.cloneNode(true);
+        Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', zIndex: 1000, pointerEvents: 'none',
+          background: 'var(--card)', boxShadow: 'var(--shadow, 0 8px 24px rgba(0,0,0,.25))', borderRadius: '12px', transform: 'scale(1.03)', opacity: '.95' });
+        document.body.appendChild(ghost);
+        el.style.opacity = '.3';
+        drag = { el, ghost, from: +el.dataset.from, id: el.dataset.drag, dx: start.x - r.left, dy: start.y - r.top };
+        document.addEventListener('touchmove', stopTouchScroll, { passive: false });
+        navigator.vibrate?.(15);
+        try { el.setPointerCapture(e.pointerId); } catch { /* ok */ }
+      }, HOLD_MS);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag) {
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > SLOP) cancel(); // det är en scrollning
+        return;
+      }
+      e.preventDefault();
+      drag.ghost.style.left = e.clientX - drag.dx + 'px';
+      drag.ghost.style.top = e.clientY - drag.dy + 'px';
+      mark(dayAt(e.clientX, e.clientY));
+      if (e.clientY < 70) window.scrollBy(0, -12); else if (e.clientY > innerHeight - 110) window.scrollBy(0, 12);
+    });
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', (e) => (drag ? finish(e) : cancel()));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  });
 }
 
 // Kopiera en dags recept till en annan dag (i valfri vecka)
