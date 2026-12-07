@@ -813,10 +813,14 @@ function bindMealDrag(view) {
 // Kopiera en dags recept till en annan dag (i valfri vecka)
 function openCopyDay(day) {
   const from = state.weekOffset;
-  let target = from === 0 ? 1 : 0; // från denna vecka föreslås nästa, annars denna
+  let target = from < 0 ? 0 : from + 1; // föreslå veckan efter (eller den här veckan om man står på förra)
   const names = days(from)[day].map((m) => recipeById(m.recipeId)?.name).filter(Boolean);
   const draw = (sheet) => {
-    $('#tw', sheet).innerHTML = [-1, 0, 1, 2].map((o) => `<button class="day-chip ${o === target ? 'on' : ''}" data-w="${o}">${o === 0 ? 'Denna' : o === 1 ? 'Nästa' : o === -1 ? 'Förra' : 'v.' + isoWeek(mondayOf(o)).week}</button>`).join('');
+    // veckonummer först, med en liten text om var veckan ligger i förhållande till i dag
+    const rel = (o) => (o === 0 ? 'nu' : o === 1 ? 'nästa' : o === -1 ? 'förra' : '');
+    const opts = [from - 1, from, from + 1, from + 2, from + 3].filter((o) => o >= -1).slice(0, 4);
+    $('#tw', sheet).innerHTML = opts.map((o) => `<button class="day-chip ${o === target ? 'on' : ''}" data-w="${o}" style="line-height:1.15">v.${isoWeek(mondayOf(o)).week}${o === from ? '<small style="display:block;font-size:11px;font-weight:500;opacity:.75">samma</small>' : rel(o) ? `<small style="display:block;font-size:11px;font-weight:500;opacity:.75">${rel(o)}</small>` : ''}</button>`).join('');
+    $('#toLabel', sheet).textContent = `Till v.${isoWeek(mondayOf(target)).week}, dag`;
     sheet.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { target = +b.dataset.w; draw(sheet); }));
     // prick på dagar i målveckan som redan har mat
     const planned = days(target).map((d) => d.length > 0);
@@ -830,11 +834,11 @@ function openCopyDay(day) {
     }));
   };
   openSheet(`
-    <h2>Kopiera ${DAYS[day].toLowerCase()}</h2>
+    <h2>Kopiera från ${DAYS[day].toLowerCase()} v.${isoWeek(mondayOf(from)).week}</h2>
     <p class="hint">${esc(names.join(', '))}</p>
     <div class="section-title"><span>Till vecka</span></div>
     <div class="day-chips" id="tw" style="grid-template-columns:repeat(4,1fr)"></div>
-    <div class="section-title"><span>Till dag</span></div>
+    <div class="section-title"><span id="toLabel">Till dag</span></div>
     <div class="day-chips" id="td"></div>
   `, (sheet) => draw(sheet));
 }
