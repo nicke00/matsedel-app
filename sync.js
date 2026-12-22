@@ -1,5 +1,6 @@
 // Synk mot Supabase. Telefonen är alltid primär lagring; detta skickar ändringar
-// till hushållets databas och hämtar andras ändringar. Senaste ändring vinner.
+// till hushållets databas och hämtar andras ändringar. Senaste ändring vinner, per dokument:
+// andras ändringar hämtas alltid innan de egna skickas, så att gammal data inte skriver över ny.
 // Pratar direkt med Supabase REST-API (inget extra bibliotek, fungerar offline-först).
 
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -10,9 +11,9 @@ const POLL_MS = 20000;
 
 export const syncConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
-// meta: { session, household, cursor, dirty: {docKey: true}, lastSync }
+// meta: { session, household, cursor, dirty: {docKey: när det ändrades (ms)}, lastSync }
 let meta = readJson(META_KEY, { dirty: {} });
-let mirror = readJson(MIRROR_KEY, {}); // docKey -> { data, deleted }
+let mirror = readJson(MIRROR_KEY, {}); // docKey -> { data, deleted, rev } (rev = serverns updated_at som vi senast sett)
 let local = null;        // { get, set } för den lokala lagringen
 let onRemote = () => {};
 let onStatus = () => {};
@@ -55,27 +56,30 @@ function fromMirror(family) {
   return shop;
 }
 
-// Anropas när appen sparar något lokalt: räkna ut vilka dokument som ändrats
-export function noteLocalChange(key, value) {
+// Anropas när appen sparar något lokalt: räkna ut vilka dokument som ändrats.
+// Jämför med det som låg i telefonen innan (before), inte med molnkopian: annars ser andras
+// ändringar, som appen inte hunnit visa, ut som att de ångrats här.
+export function noteLocalChange(key, value, before) {
   if (!FAMILIES.includes(key) || !meta.household) return;
-  const next = toDocs(key, value);
+  const prev = toDocs(key, before), next = toDocs(key, value);
+  const now = Date.now();
+  const change = (k, doc) => { mirror[k] = { ...doc, rev: mirror[k]?.rev }; meta.dirty[k] = now; };
   for (const [k, data] of Object.entries(next)) {
-    const cur = mirror[k];
-    if (!cur || cur.deleted || JSON.stringify(cur.data) !== JSON.stringify(data)) {
-      mirror[k] = { data, deleted: false };
-      meta.dirty[k] = true;
-    }
+    if (!(k in prev) || JSON.stringify(prev[k]) !== JSON.stringify(data)) change(k, { data, deleted: false });
   }
-  for (const [k, d] of Object.entries(mirror)) {
-    if (familyOf(k) === key && !d.deleted && !(k in next)) {
-      mirror[k] = { data: null, deleted: true };
-      meta.dirty[k] = true;
-    }
-  }
+  for (const k of Object.keys(prev)) if (!(k in next)) change(k, { data: null, deleted: true });
   saveMirror(); saveMeta();
   schedulePush();
 }
 
+// Ska en egen osänd ändring gälla före molnets rad? Ja om ingen annan ändrat raden sedan vi såg den,
+// annars vinner den senaste ändringen.
+function localWins(k, row) {
+  if (!row || (mirror[k]?.rev && mirror[k].rev === row.updated_at)) return true;
+  // osänt från en äldre appversion saknar tid: lita på molnet för inköp, på telefonen för övrigt
+  const at = meta.dirty[k] === true ? (familyOf(k) === 'shop' ? 0 : Infinity) : meta.dirty[k];
+  return at > Date.parse(row.updated_at);
+}
 
 // ---------- HTTP ----------
 export async function api(path, { method = 'GET', body, auth = true, headers = {} } = {}) {
@@ -174,10 +178,9 @@ export async function joinHousehold(code) {
   onStatus();
 }
 
-// Hämta alla dokument i ett hushåll
-async function fetchAllDocs(hh) {
+// Hämta dokumenten i ett hushåll, alla eller bara de som ändrats efter en viss tid
+async function fetchAllDocs(hh, since = null) {
   const out = [];
-  let since = null;
   for (;;) {
     const rows = await api(`/rest/v1/docs?select=key,data,deleted,updated_at&household_id=eq.${hh}` +
       (since ? `&updated_at=gt.${encodeURIComponent(since)}` : '') + '&order=updated_at.asc&limit=500');
@@ -198,39 +201,57 @@ export async function reconcile() {
 }
 async function doReconcile() {
   if (!meta.household || !meta.session || !local) return;
-  if (running) await running.catch(() => {});
-  const known = mirror; // det som senast var synkat
-  const rows = await fetchAllDocs(meta.household.id);
-  const next = {};
-  let cursor = null;
-  for (const r of rows) { next[r.key] = { data: r.data, deleted: r.deleted }; if (!cursor || r.updated_at > cursor) cursor = r.updated_at; }
-  // lokala raderingar som inte skickats än
-  for (const k of Object.keys(meta.dirty)) if (known[k]?.deleted) next[k] = { data: null, deleted: true };
-  for (const f of FAMILIES) {
-    const docs = toDocs(f, await local.get(f, EMPTY[f]));
-    for (const [k, data] of Object.entries(docs)) {
-      const remote = next[k];
-      const take = () => { next[k] = { data, deleted: false }; meta.dirty[k] = true; };
-      if (!remote) { take(); continue; }
-      if (remote.deleted) { if (!known[k]) take(); continue; } // raderat på annan enhet; behåll bara det som aldrig synkats
-      if (JSON.stringify(remote.data) === JSON.stringify(data)) { delete meta.dirty[k]; continue; }
-      if (meta.dirty[k]) { take(); continue; } // egen osänd ändring
-      if (f === 'recipes' && (data?.updatedAt || 0) > (remote.data?.updatedAt || 0)) { take(); continue; }
-      if (f === 'plan' && !known[k] && Array.isArray(remote.data) && Array.isArray(data)) {
-        const merged = remote.data.map((day, i) => {
-          const have = new Set((day || []).map((m) => JSON.stringify(m)));
-          return [...(day || []), ...((data[i] || []).filter((m) => !have.has(JSON.stringify(m))))];
-        });
-        next[k] = { data: merged, deleted: false }; meta.dirty[k] = true;
+  while (running) await running.catch(() => {});
+  await exclusive(async () => {
+    const hh = meta.household?.id;
+    if (!hh) return;
+    const rows = await fetchAllDocs(hh);
+    if (meta.household?.id !== hh) return; // bytt hushåll eller utloggad under tiden
+    const known = mirror; // det som senast var synkat, plus egna osända ändringar
+    const next = {};
+    let cursor = null;
+    const byKey = {};
+    for (const r of rows) {
+      byKey[r.key] = r;
+      next[r.key] = { data: r.data, deleted: r.deleted, rev: r.updated_at };
+      if (!cursor || r.updated_at > cursor) cursor = r.updated_at;
+    }
+    // egna osända ändringar och raderingar
+    for (const k of Object.keys(meta.dirty)) {
+      if (known[k] && localWins(k, byKey[k])) next[k] = known[k];
+      else delete meta.dirty[k];
+    }
+    for (const f of FAMILIES) {
+      const docs = toDocs(f, await local.get(f, EMPTY[f]));
+      for (const [k, data] of Object.entries(docs)) {
+        if (meta.dirty[k]) continue; // redan avgjort ovan
+        const remote = next[k];
+        const take = (d = data) => { next[k] = { data: d, deleted: false, rev: remote?.rev }; meta.dirty[k] = Date.now(); };
+        if (!remote) { take(); continue; }
+        // raderat på annan enhet; behåll bara recept och planer som aldrig synkats härifrån
+        if (remote.deleted) { if (!known[k] && f !== 'shop') take(); continue; }
+        if (JSON.stringify(remote.data) === JSON.stringify(data)) continue;
+        if (f === 'recipes' && (data?.updatedAt || 0) > (remote.data?.updatedAt || 0)) { take(); continue; }
+        if (f === 'plan' && !known[k] && Array.isArray(remote.data) && Array.isArray(data)) {
+          take(remote.data.map((day, i) => {
+            const have = new Set((day || []).map((m) => JSON.stringify(m)));
+            return [...(day || []), ...((data[i] || []).filter((m) => !have.has(JSON.stringify(m))))];
+          }));
+        }
       }
     }
-  }
-  mirror = next; meta.cursor = cursor;
-  saveMirror(); saveMeta();
-  await syncNow(); // skicka upp det som saknas i molnet
-  for (const f of FAMILIES) await local.set(f, fromMirror(f));
-  onRemote([...FAMILIES]);
+    mirror = next; meta.cursor = cursor;
+    saveMirror(); saveMeta();
+    await showInApp(FAMILIES); // före sändningen, så att telefonen är rätt även om nätet försvinner
+    await cycle(); // skicka upp det som saknas i molnet
+  });
   onStatus();
+}
+
+// Skriv in den synkade datan i telefonens lagring och rita om appen
+async function showInApp(families) {
+  for (const f of families) await local.set(f, fromMirror(f));
+  onRemote([...families]);
 }
 
 // Slå ihop ett annat hushåll (som kontot också är med i) in i det nuvarande, och lämna det sedan
@@ -241,7 +262,7 @@ export async function mergeHousehold(otherId) {
     if (r.deleted) continue;
     const cur = mirror[r.key];
     const newer = familyOf(r.key) === 'recipes' && cur && !cur.deleted && (r.data?.updatedAt || 0) > (cur.data?.updatedAt || 0);
-    if (!cur || cur.deleted || newer) { mirror[r.key] = { data: r.data, deleted: false }; meta.dirty[r.key] = true; }
+    if (!cur || cur.deleted || newer) { mirror[r.key] = { data: r.data, deleted: false, rev: cur?.rev }; meta.dirty[r.key] = Date.now(); }
   }
   saveMirror(); saveMeta();
   await syncNow();
@@ -275,62 +296,67 @@ function schedulePush() {
 }
 
 let lastError = '';
-export function syncNow(fullReplace = false) {
-  if (!meta.household || !meta.session) return Promise.resolve();
-  if (running) return running;
-  running = (async () => {
-    const hh = meta.household.id;
-    // 1) skicka egna ändringar
-    const keys = Object.keys(meta.dirty);
-    if (keys.length) {
-      const rows = keys.map((k) => ({ household_id: hh, key: k, data: mirror[k]?.data ?? null, deleted: !!mirror[k]?.deleted }));
-      for (let i = 0; i < rows.length; i += 200) {
-        await api('/rest/v1/docs?on_conflict=household_id,key', {
-          method: 'POST', body: rows.slice(i, i + 200),
-          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        });
-      }
-      keys.forEach((k) => delete meta.dirty[k]);
-      saveMeta();
-    }
-    // 2) hämta andras ändringar (lite överlapp för säkerhets skull)
-    let since = meta.cursor ? new Date(new Date(meta.cursor).getTime() - 5000).toISOString() : null;
-    const touched = new Set();
-    if (fullReplace) {
-      Object.keys(mirror).forEach((k) => touched.add(familyOf(k)));
-      mirror = {};
-      FAMILIES.forEach((f) => touched.add(f));
-    }
-    for (;;) {
-      const q = `/rest/v1/docs?select=key,data,deleted,updated_at&household_id=eq.${hh}` +
-        (since ? `&updated_at=gt.${encodeURIComponent(since)}` : '') + '&order=updated_at.asc&limit=500';
-      const rows = await api(q);
-      for (const r of rows) {
-        if (meta.dirty[r.key]) continue; // egen osänd ändring vinner tills den skickats
-        const cur = mirror[r.key];
-        const same = cur && cur.deleted === r.deleted && JSON.stringify(cur.data) === JSON.stringify(r.data);
-        if (!same) {
-          mirror[r.key] = { data: r.data, deleted: r.deleted };
-          const f = familyOf(r.key);
-          if (f) touched.add(f);
-        }
-        meta.cursor = r.updated_at;
-      }
-      if (rows.length < 500) break;
-      since = meta.cursor;
-    }
-    saveMirror();
-    meta.lastSync = Date.now();
-    saveMeta();
-    // 3) skriv in ändringarna i telefonens lagring och rita om appen
-    if (touched.size && local) {
-      for (const f of touched) await local.set(f, fromMirror(f));
-      onRemote([...touched]);
-    }
-    lastError = '';
-    onStatus();
-  })().catch((e) => { lastError = e.message || String(e); onStatus(); throw e; }).finally(() => { running = null; });
+
+// Kör en synk i taget. Det som ändrats under tiden skickas strax efteråt.
+function exclusive(work) {
+  running = work()
+    .then(() => {
+      lastError = '';
+      if (Object.keys(meta.dirty).length) schedulePush();
+      onStatus();
+    })
+    .catch((e) => { lastError = e.message || String(e); onStatus(); throw e; })
+    .finally(() => { running = null; });
   return running;
+}
+
+export function syncNow() {
+  if (!meta.household || !meta.session) return Promise.resolve();
+  return running || exclusive(cycle);
+}
+
+async function cycle() {
+  const hh = meta.household?.id;
+  if (!hh) return;
+  // 1) hämta andras ändringar (lite överlapp för säkerhets skull)
+  const since = meta.cursor ? new Date(new Date(meta.cursor).getTime() - 5000).toISOString() : null;
+  const rows = await fetchAllDocs(hh, since);
+  if (meta.household?.id !== hh) return; // bytt hushåll eller utloggad under tiden
+  const touched = new Set();
+  for (const r of rows) {
+    meta.cursor = r.updated_at;
+    if (meta.dirty[r.key]) {
+      if (localWins(r.key, r)) continue;
+      delete meta.dirty[r.key];
+    }
+    const cur = mirror[r.key];
+    const same = cur && cur.deleted === r.deleted && JSON.stringify(cur.data) === JSON.stringify(r.data);
+    mirror[r.key] = { data: r.data, deleted: r.deleted, rev: r.updated_at };
+    const f = familyOf(r.key);
+    if (!same && f) touched.add(f);
+  }
+  saveMirror(); saveMeta();
+  if (touched.size && local) await showInApp([...touched]);
+
+  // 2) skicka egna ändringar
+  const keys = Object.keys(meta.dirty);
+  for (let i = 0; i < keys.length; i += 200) {
+    const sent = keys.slice(i, i + 200).map((k) => [k, mirror[k]]);
+    const saved = await api('/rest/v1/docs?on_conflict=household_id,key&select=key,updated_at', {
+      method: 'POST',
+      body: sent.map(([k, d]) => ({ household_id: hh, key: k, data: d?.data ?? null, deleted: !!d?.deleted })),
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    });
+    if (meta.household?.id !== hh) return;
+    const revs = Object.fromEntries((saved || []).map((r) => [r.key, r.updated_at]));
+    for (const [k, d] of sent) {
+      if (mirror[k] === d) delete meta.dirty[k]; // annars ändrad igen medan vi skickade: skickas nästa gång
+      if (mirror[k] && revs[k]) mirror[k].rev = revs[k];
+    }
+    saveMirror(); saveMeta();
+  }
+  meta.lastSync = Date.now();
+  saveMeta();
 }
 
 function startPolling() {

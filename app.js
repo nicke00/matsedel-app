@@ -58,11 +58,6 @@ async function load() {
     state.shop.extras.forEach((e) => (e.week ||= wk));
   }
   state.shop.swaps ||= [];
-  // Egna varor som inte bockats som hemma eller tagits bort följer med till den nya veckan
-  const nowWk = weekKey(0);
-  let moved = false;
-  state.shop.extras.forEach((e) => { if (!e.have && e.week < nowWk) { e.week = nowWk; moved = true; } });
-  if (moved) await storage.set('shop', state.shop);
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
     state.recipes = [exampleRecipe()];
@@ -738,7 +733,7 @@ function renderWeek(view) {
     state.plan.weeks[weekKey(state.weekOffset)] = [[], [], [], [], [], [], []];
     const wk = weekKey(state.weekOffset);
     state.shop.status = Object.fromEntries(Object.entries(state.shop.status).filter(([k]) => !k.startsWith(wk + '|')));
-    state.shop.extras = state.shop.extras.filter((e) => e.week !== wk);
+    state.shop.extras = state.shop.extras.filter((e) => extraWeek(e) !== wk);
     state.shop.swaps = state.shop.swaps.filter((e) => e.week !== wk);
     await save('plan'); await save('shop'); render();
   };
@@ -896,7 +891,10 @@ function shoppingItems() {
 // Bockningar och egna varor sparas per vecka
 const sk = (key) => weekKey(state.weekOffset) + (state.shopSpan > 1 ? '+' + state.shopSpan : '') + '|' + key;
 const statusOf = (key) => state.shop.status[sk(key)] || 'buy';
-const weekExtras = () => { const ks = spanOffsets().map((o) => weekKey(o)); return state.shop.extras.filter((e) => ks.includes(e.week)); };
+// Egna varor som inte bockats som hemma följer med till innevarande vecka. Veckan räknas ut här och
+// sparas inte vid start: då skulle en telefon med gammal lista skriva över vad andra redan handlat.
+const extraWeek = (e) => (!e.have && e.week < weekKey(0) ? weekKey(0) : e.week);
+const weekExtras = () => { const ks = spanOffsets().map((o) => weekKey(o)); return state.shop.extras.filter((e) => ks.includes(extraWeek(e))); };
 function spanHtml() {
   return `<div class="chips" style="margin-bottom:10px">${[1, 2, 3, 4].map((n) => `<button class="chip small ${state.shopSpan === n ? 'on' : ''}" data-span="${n}">${n === 1 ? '1 vecka' : n + ' veckor'}</button>`).join('')}</div>`;
 }
@@ -966,6 +964,7 @@ function renderShop(view) {
   }));
   view.querySelectorAll('.seg[data-extra] button').forEach((b) => (b.onclick = async () => {
     const e = state.shop.extras.find((x) => x.id === b.parentElement.dataset.extra);
+    e.week = extraWeek(e);
     e.have = b.dataset.s === 'have';
     await save('shop'); render();
   }));

@@ -29,8 +29,9 @@ export const storage = {
   use(newAdapter) { adapter = newAdapter; },
   get: (key, fallback) => adapter.get(key, fallback),
   async set(key, value) {
+    const before = await adapter.get(key);
     await adapter.set(key, value);
-    noteLocalChange(key, value);
+    noteLocalChange(key, value, before);
   },
 
   // Hela datamängden, för backup/export och framtida synk
