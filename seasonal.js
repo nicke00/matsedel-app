@@ -1,5 +1,13 @@
 // Säsongseffekter i rubriken: snö, tomte och snögubbe i december, raketer på nyår m.m.
 // Av/på i Inställningar (localStorage 'matsedel.season' = 'off'). Testa med ?season=snow|newyear|hearts|birthday|easter|midsummer
+// eller en viss dag med ?datum=2026-12-24 (valfritt klockslag: ?datum=2026-12-24T14:30)
+import { isJulafton, addGift, removeGift } from './julafton.js';
+
+const testDate = new URLSearchParams(location.search).get('datum');
+const testTime = testDate ? new Date(testDate.includes('T') ? testDate : testDate + 'T12:00').getTime() : NaN;
+const offset = Number.isNaN(testTime) ? 0 : testTime - Date.now();
+const now = () => new Date(Date.now() + offset);
+
 const pad = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const same = (a, b) => a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
@@ -99,14 +107,16 @@ export function applySeason() {
   if (!bar) return;
   bar.querySelector('.season')?.remove();
   bar.querySelector('.duo')?.remove(); // stoppar även playDuo
+  removeGift();
   document.body.className = document.body.className.replace(/\bs-\w+/g, '').trim();
   if (localStorage.getItem('matsedel.season') === 'off') return;
   const forced = new URLSearchParams(location.search).get('season');
-  const s = forced || seasonFor();
+  const s = forced || seasonFor(now());
   if (!s) return;
   document.body.classList.add('s-' + s);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (s === 'snow') addDuo(bar, still);
+  if (isJulafton(now())) addGift(bar, { now, tomte: TOMTE, still });
   if (still) return; // bara den stilla symbolen
   const layer = document.createElement('div');
   layer.className = 'season';
@@ -140,3 +150,10 @@ export function applySeason() {
 
 window.applySeason = applySeason;
 applySeason();
+// Appen kan ligga öppen över midnatt: byt effekt när den tas fram en ny dag
+let shownDay = now().toDateString();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || now().toDateString() === shownDay) return;
+  shownDay = now().toDateString();
+  applySeason();
+});
