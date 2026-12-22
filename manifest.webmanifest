@@ -1,13 +1,13 @@
 {
-  "name": "Matsedel och recept",
+  "name": "Matsedel",
   "short_name": "Matsedel",
   "description": "Veckomatsedel, recept och inköpslista",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f5f1",
-  "theme_color": "#f6f5f1",
+  "background_color": "#111413",
+  "theme_color": "#111413",
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },

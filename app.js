@@ -1566,7 +1566,7 @@ function openCommunityRecipe(x) {
 function hideSplash() {
   const el = document.getElementById('splash');
   if (!el) return;
-  requestAnimationFrame(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 260); });
+  requestAnimationFrame(() => { window.splashDone = true; window.applyTheme(); el.style.opacity = '0'; setTimeout(() => el.remove(), 260); });
 }
 
 (async function start() {
