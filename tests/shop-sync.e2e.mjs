@@ -48,7 +48,7 @@ async function phone(name) {
   d.add = async (n) => { await d.p.fill('#extraIn', n); await d.p.press('#extraIn', 'Enter'); await d.p.waitForTimeout(50); };
   d.mark = async (n, s) => {
     await d.p.click(`[data-page=${s === 'have' ? 'buy' : 'have'}]`);
-    await d.p.locator('.shop-row', { has: d.p.getByText(n, { exact: true }) }).locator(`[data-s=${s}]`).click();
+    await d.p.locator('.shop-row', { has: d.p.getByText(n, { exact: true }) }).locator('.check').click();
   };
   return d;
 }
@@ -77,7 +77,7 @@ await N.slow(600); await N.open(); await N.shop(); await N.p.waitForTimeout(5000
 await S.sync();
 for (const d of [N, S]) {
   check(`${d.name}: handlat kommer inte tillbaka`, await d.list('buy'), ['Bröd', 'Ost']);
-  check(`${d.name}: har hemma`, await d.list('have'), ['Kaffe', 'Ris']);
+  check(`${d.name}: klart`, await d.list('have'), ['Kaffe', 'Ris']);
 }
 
 // Nicklas bockar av en vara medan appen fortfarande hämtar sambons ändringar
@@ -105,6 +105,12 @@ await S.mark('Ost', 'buy'); await S.p.waitForTimeout(1300);
 await N.ctx.setOffline(false); await N.sync(); await S.sync();
 for (const d of [N, S]) check(`${d.name}: nyaste ändringen vinner`, await d.list('buy'), ['Bröd', 'Kaffe', 'Ost']);
 
+// Det man håller på att skriva försvinner inte när den andras ändringar kommer in
+await N.p.click('#extraIn'); await N.p.keyboard.type('Halvskriv');
+await S.mark('Kaffe', 'have'); await S.p.waitForTimeout(1300); await N.sync(); await N.p.keyboard.type('et');
+check('Nicklas: skriver vidare under synk', await N.p.inputValue('#extraIn'), 'Halvskrivet');
+await N.p.fill('#extraIn', ''); await S.mark('Kaffe', 'buy'); await S.p.waitForTimeout(1300); await N.sync();
+
 // Snabba tryck fram och tillbaka: sista trycket gäller
 await N.slow(400);
 await N.mark('Ost', 'have'); await N.p.waitForTimeout(1300);
@@ -112,6 +118,13 @@ await N.mark('Ost', 'buy'); await N.p.waitForTimeout(600);
 await N.mark('Kaffe', 'have'); await N.p.waitForTimeout(4000); await N.fast();
 await S.sync();
 for (const d of [N, S]) check(`${d.name}: sista trycket gäller`, [await d.list('buy'), await d.list('have')], [['Bröd', 'Ost'], ['Kaffe', 'Ris']]);
+
+// Nästa vecka börjar om: receptvaror och avbockat är borta, egna varor som inte köpts ligger kvar
+for (const d of [N, S]) {
+  await d.close(); await d.open(-LAST_WEEK); await d.shop(); await d.p.waitForTimeout(700);
+  check(`${d.name}: ny vecka, bara egna ohandlade varor`, await d.p.locator('.shop-row b').allInnerTexts(), ['Bröd', 'Ost']);
+  check(`${d.name}: ny vecka, inget är klart`, await d.list('have'), []);
+}
 
 check('inga sidfel', errors, []);
 await b.close();
