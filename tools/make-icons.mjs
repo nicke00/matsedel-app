@@ -3,12 +3,12 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
-const GREEN = '#2f6f4f', SPLASH_BG = '#111413';
-// Symbol: rundad kalender med bock, inom säkra zonen för maskable (80 %)
-const glyph = (c = '#fff') => `<g fill="none" stroke="${c}" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="148" y="150" width="216" height="222" rx="44"/><path d="M148 214h216"/><path d="M210 120v52M302 120v52"/><path d="M208 294l34 34 64-66"/></g>`;
-export const svgAny = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="${GREEN}"/>${glyph()}</svg>`;
-const svgFull = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${GREEN}"/>${glyph()}</svg>`;
+const SPLASH_BG = '#111413';
+// Symbol: vit skål med grönt blad, inom säkra zonen för maskable (80 %)
+const glyph = `<path d="M128 262h256a128 128 0 0 1-256 0z" fill="#f4f7f5" stroke="#f4f7f5" stroke-width="20" stroke-linejoin="round"/><path d="M256 214c0-52 34-86 88-88 2 54-34 88-88 88z" fill="#5cd699"/>`;
+const svg = (rx) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c3531"/><stop offset="1" stop-color="#171c19"/></linearGradient></defs><rect width="512" height="512" rx="${rx}" fill="url(#bg)"/>${glyph}</svg>`;
+export const svgAny = svg(116);
+const svgFull = svg(0);
 
 writeFileSync(new URL('../icons/icon.svg', import.meta.url), svgAny + '\n');
 const b = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });
@@ -31,7 +31,7 @@ for (const [w, h, r] of DEVICES) {
   const file = `splash-${w * r}x${h * r}.png`;
   const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: r });
   await p.setContent(`<html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${SPLASH_BG};font-family:-apple-system,system-ui,sans-serif">
-    ${img(svgAny, 104)}<div style="margin-top:18px;font-size:17px;font-weight:600;letter-spacing:.02em;color:#e8ebe9;opacity:.8">Matsedel</div></body></html>`);
+    ${img(svgAny, 104)}<div style="margin-top:24px;font-size:20px;color:#e9edea">Matsedel</div></body></html>`);
   await p.screenshot({ path: new URL('../icons/' + file, import.meta.url).pathname });
   await p.close();
   links.push(`  <link rel="apple-touch-startup-image" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)" href="icons/${file}">`);
