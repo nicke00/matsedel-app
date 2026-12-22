@@ -1,8 +1,8 @@
 // Service worker: gör appen användbar offline (cache-first för appens egna filer).
-const CACHE = 'matsedel-v51';
+const CACHE = 'matsedel-v52';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'storage.js', 'ingredients.js', 'importer.js', 'nutrition.js', 'sync.js', 'images.js', 'share.js', 'community.js', 'tidy.js', 'moderation.js', 'seasonal.js', 'config.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-512.png',
+  'manifest.webmanifest', 'manifest-samsung.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f5f1">
+  <meta name="theme-color" content="#111413">
   <script>
     // Ljust/mörkt läge före första ritningen (ingen vit blixt). Val: auto | light | dark, sparas bara i den här telefonen.
     (function () {
@@ -13,7 +13,8 @@
         var dark = pref === 'dark' || (pref === 'auto' && mq.matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         var m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.content = dark ? '#111413' : '#f6f5f1';
+        // Startskärmen är alltid mörk, så statusraden är mörk tills den tonats bort (hideSplash i app.js)
+        if (m) m.content = dark || !window.splashDone ? '#111413' : '#f6f5f1';
       }
       window.applyTheme = apply;
       apply();
@@ -25,38 +26,36 @@
   <meta name="apple-mobile-web-app-title" content="Matsedel">
   <title>Matsedel</title>
   <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    // Samsung Internet ritar en vit ram runt maskable-ikoner på startskärmen, så där används ett manifest utan maskable.
+    if (/SamsungBrowser/i.test(navigator.userAgent)) document.querySelector('link[rel="manifest"]').href = 'manifest-samsung.webmanifest';
+  </script>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <!-- iOS-startbilder (ljus/mörk), skapade med tools/make-icons.mjs -->
-  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1320x2868.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1320x2868-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1206x2622.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1206x2622-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1290x2796.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1290x2796-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1179x2556.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1179x2556-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1284x2778.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1284x2778-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1170x2532.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1170x2532-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1125x2436.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1125x2436-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1242x2688.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1242x2688-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-828x1792.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-828x1792-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-1242x2208.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-1242x2208-dark.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="icons/splash-750x1334.png">
-  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash-750x1334-dark.png">
+  <!-- iOS-startbilder (samma mörka bild i båda lägena), skapade med tools/make-icons.mjs -->
+  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1320x2868.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1206x2622.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1290x2796.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1179x2556.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1284x2778.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1170x2532.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1125x2436.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1242x2688.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/splash-1242x2208.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-750x1334.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="splash" aria-hidden="true" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg);transition:opacity .25s ease">
-    <img src="icons/icon.svg" width="88" height="88" alt=""><div style="margin-top:16px;font-weight:600;color:var(--muted)">Matsedel</div>
+  <div id="splash" aria-hidden="true" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111413;transition:opacity .25s ease">
+    <!-- Samma bild som icons/icon.svg, inbäddad så att den kan animeras (se "Startskärm" i styles.css) -->
+    <svg class="sp" width="88" height="88" viewBox="0 0 512 512"><defs><linearGradient id="spBg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c3531"/><stop offset="1" stop-color="#171c19"/></linearGradient></defs>
+      <rect width="512" height="512" rx="116" fill="url(#spBg)"/>
+      <circle class="sp-item" cx="186" cy="320" r="34" fill="#ff6b57"/><circle class="sp-item" cx="296" cy="320" r="30" fill="#ffb347"/><circle class="sp-item" cx="232" cy="320" r="26" fill="#5cd699"/>
+      <path class="sp-leaf" d="M256 214c0-52 34-86 88-88 2 54-34 88-88 88z" fill="#5cd699"/>
+      <path class="sp-bowl" d="M128 262h256a128 128 0 0 1-256 0z" fill="#f4f7f5" stroke="#f4f7f5" stroke-width="20" stroke-linejoin="round"/></svg><div style="margin-top:24px;font-size:20px;color:#e9edea">Matsedel</div>
   </div>
-  <script>setTimeout(function () { var s = document.getElementById('splash'); if (s) s.remove(); }, 4000);</script>
+  <script>setTimeout(function () { var s = document.getElementById('splash'); if (s) { s.remove(); window.splashDone = true; applyTheme(); } }, 4000);</script>
   <header class="topbar">
     <h1 id="title">Recept</h1>
     <div class="topbar-actions" id="topActions"></div>
