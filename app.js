@@ -1562,11 +1562,15 @@ function openCommunityRecipe(x) {
 }
 
 // ---------- Start ----------
-// Startskärmen tonas bort när första vyn är ritad
+// Startskärmen tonas bort när första vyn är ritad och animationen har spelats klart. Ett tryck hoppar över den.
+const SPLASH_MS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900;
 function hideSplash() {
   const el = document.getElementById('splash');
   if (!el) return;
-  requestAnimationFrame(() => { window.splashDone = true; window.applyTheme(); el.style.opacity = '0'; setTimeout(() => el.remove(), 260); });
+  const hide = () => { window.splashDone = true; window.applyTheme(); el.style.opacity = '0'; setTimeout(() => el.remove(), 260); };
+  el.addEventListener('pointerdown', hide, { once: true });
+  const elapsed = el.querySelector('.sp-bowl')?.getAnimations?.()[0]?.currentTime ?? SPLASH_MS;
+  setTimeout(() => requestAnimationFrame(hide), Math.max(0, SPLASH_MS - elapsed));
 }
 
 (async function start() {
