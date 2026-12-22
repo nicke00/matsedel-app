@@ -141,7 +141,7 @@ main { padding: 4px 16px calc(var(--tabbar) + var(--safe-b) + 90px); max-width: 
 .recipe-item { display: flex; align-items: center; gap: 12px; }
 .recipe-item .thumb { width: 52px; height: 52px; border-radius: 10px; background: var(--green-soft) center/cover; flex: none; display: grid; place-items: center; font-size: 22px; }
 .recipe-item .meta { flex: 1; min-width: 0; }
-.recipe-item h3 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recipe-item h3 { margin: 0; font-size: 17px; }
 .recipe-item p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .days-mini { display: flex; gap: 3px; margin-top: 6px; }
 .days-mini span { font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: var(--green-soft); color: var(--green); }
@@ -294,9 +294,10 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .legend { margin-bottom: 16px; }
 .recipe-item .thumb { background-color: color-mix(in srgb, var(--tag, var(--green)) 20%, var(--card)); }
 
-/* Betyg som guldbricka efter namnet (val A) */
-.recipe-item h3 { display: flex; align-items: center; gap: 6px; }
-.recipe-item h3 .r-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Betyg som guldbricka efter namnet (val A), på egen rad när namnet är långt.
+   Namnet radbryts och klipps först efter tre rader. */
+.recipe-item h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; line-height: 1.25; }
+.recipe-item h3 .r-name { min-width: 0; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; hyphens: auto; overflow-wrap: anywhere; }
 .r-pill { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 10px; background: var(--star-soft); color: var(--star); font-size: 13px; font-weight: 700; letter-spacing: 0; }
 /* Intensitet: neutral bricka, guldstjärnan lyser starkare ju högre betyg; 5 = helt guld */
 .r-pill { background: color-mix(in srgb, var(--text) 7%, var(--card)); color: var(--text); }
@@ -342,3 +343,9 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .s-hearts .topbar h1::after { content: "❤️"; }
 @keyframes bob { 50% { transform: translateY(-3px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .topbar h1::after { animation: none !important; } }
+
+/* Planera ligger nere till höger, så att rättens namn får hela bredden */
+.recipe-item { position: relative; }
+.recipe-item [data-plan] { position: absolute; right: 16px; bottom: 16px; }
+.recipe-item:has([data-plan]) :is(p, .days-mini) { padding-right: 88px; }
+.recipe-item .days-mini { flex-wrap: wrap; }
