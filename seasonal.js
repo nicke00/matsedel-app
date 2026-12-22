@@ -1,5 +1,13 @@
-// Säsongseffekter i rubriken: snö i december, tomte på advent och jul, raketer på nyår m.m.
-// Av/på i Inställningar (localStorage 'matsedel.season' = 'off'). Testa med ?season=snow|xmas|newyear|hearts|birthday|easter|midsummer
+// Säsongseffekter i rubriken: snö, tomte och snögubbe i december, raketer på nyår m.m.
+// Av/på i Inställningar (localStorage 'matsedel.season' = 'off'). Testa med ?season=snow|newyear|hearts|birthday|easter|midsummer
+// eller en viss dag med ?datum=2026-12-24 (valfritt klockslag: ?datum=2026-12-24T14:30)
+import { isJulafton, addGift, removeGift } from './julafton.js';
+
+const testDate = new URLSearchParams(location.search).get('datum');
+const testTime = testDate ? new Date(testDate.includes('T') ? testDate : testDate + 'T12:00').getTime() : NaN;
+const offset = Number.isNaN(testTime) ? 0 : testTime - Date.now();
+const now = () => new Date(Date.now() + offset);
+
 const pad = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const same = (a, b) => a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
@@ -17,8 +25,8 @@ export function seasonFor(date = new Date()) {
   if ((m === 12 && day === 31) || (m === 1 && day === 1)) return 'newyear';
   const xmas = new Date(y, 11, 25);
   const advent4 = addDays(xmas, -(xmas.getDay() || 7)); // söndagen före juldagen
-  if ([0, 7, 14, 21].some((n) => same(addDays(advent4, -n), d))) return 'xmas'; // första advent kan infalla i november
-  if (m === 12) return day >= 24 && day <= 26 ? 'xmas' : 'snow';
+  if ([0, 7, 14, 21].some((n) => same(addDays(advent4, -n), d))) return 'snow'; // första advent kan infalla i november
+  if (m === 12) return 'snow';
   if (m === 2 && day === 14) return 'hearts';
   if (m === 2 && day === 16) return 'birthday';
   const e = easter(y);
@@ -32,22 +40,89 @@ export function seasonFor(date = new Date()) {
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+// Tomten och snögubben bredvid rubriken: en i taget, de byter plats och ibland bråkar de så att bara en blir kvar.
+const TOMTE = `<svg class="fig" viewBox="0 0 32 36"><path d="M7 35c0-8 3-13 9-13s9 5 9 13z" fill="#c8372d"/>
+  <circle cx="16" cy="18" r="7.5" fill="#f6cfae"/><path d="M8 18c0 9 4 13 8 13s8-4 8-13c-2 3-5 3.5-8 3.5S10 21 8 18z" fill="#fff" stroke="var(--fig-line)" stroke-width=".8"/>
+  <path d="M7 15C8 7 13 2 22 2c3 0 5 2 5 5-2-1-4-1-5 0 2 2 3 5 3 8z" fill="#d9443a"/><circle cx="27" cy="8" r="2.5" fill="#fff" stroke="var(--fig-line)" stroke-width=".8"/>
+  <rect x="6" y="13" width="20" height="4" rx="2" fill="#fff" stroke="var(--fig-line)" stroke-width=".8"/>
+  <circle cx="13" cy="19" r="1.1" fill="#26302b"/><circle cx="19" cy="19" r="1.1" fill="#26302b"/><circle cx="16" cy="21.5" r="1.8" fill="#e8967a"/></svg>`;
+const SNOWMAN = `<svg class="fig" viewBox="0 0 32 36"><path d="M6 24 1 19M26 24l5-5" stroke="#8a5a3c" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="16" cy="27" r="8.5" fill="#fff" stroke="var(--fig-line)"/><circle cx="16" cy="15" r="6.5" fill="#fff" stroke="var(--fig-line)"/>
+  <path d="M10.5 19.5c3 2 8 2 11 0M20 21l1.5 5" fill="none" stroke="#2f8f63" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M9 9h14M12 8V2h8v6z" fill="#3d4a45" stroke="#3d4a45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="13.5" cy="14" r="1" fill="#26302b"/><circle cx="18.5" cy="14" r="1" fill="#26302b"/><path d="M15.5 15.5 9.5 17l6 .8z" fill="#f08a3c"/>
+  <circle cx="16" cy="26" r=".9" fill="#26302b"/><circle cx="16" cy="30" r=".9" fill="#26302b"/></svg>`;
+const CLOUD = `<svg class="cloud" viewBox="0 0 56 36"><g fill="var(--fig-cloud)"><circle cx="15" cy="23" r="10"/><circle cx="28" cy="16" r="12"/><circle cx="41" cy="23" r="10"/><circle cx="28" cy="26" r="9"/></g>
+  <g fill="var(--star-strong)"><path d="m9 5 1.5 3.5L14 10l-3.5 1.5L9 15l-1.5-3.5L4 10l3.5-1.5z"/><path d="m47 3 1.5 3.5L52 8l-3.5 1.5L47 13l-1.5-3.5L42 8l3.5-1.5z"/></g>
+  <path d="m22 14 4 4m0-4-4 4M31 20l4 4m0-4-4 4" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+
+function addDuo(bar, still) {
+  const duo = document.createElement('div');
+  duo.className = 'duo';
+  duo.setAttribute('aria-hidden', 'true');
+  duo.innerHTML = TOMTE + SNOWMAN + CLOUD;
+  bar.querySelector('h1').after(duo);
+  const figs = [...duo.querySelectorAll('.fig')];
+  if (Math.random() < 0.5) figs.reverse();
+  figs[0].classList.add('in');
+  if (!still) playDuo(duo, figs);
+}
+
+async function playDuo(duo, [here, away]) {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  let fought = false;
+  await wait(rnd(4000, 6000));
+  while (duo.isConnected) {
+    if (document.hidden) { await wait(2000); continue; }
+    if (!fought && Math.random() < 0.4) {
+      away.classList.add('side', 'in'); // den andra dyker upp bredvid
+      await wait(900);
+      duo.classList.add('angry');
+      await wait(700);
+      duo.classList.replace('angry', 'fight');
+      await wait(1500);
+      if (Math.random() < 0.5) [here, away] = [away, here]; // vem som helst kan vinna
+      away.classList.add('flung');
+      duo.classList.remove('fight');
+      here.classList.remove('side');
+      here.classList.add('win');
+      await wait(1000);
+      away.classList.remove('in', 'side', 'flung');
+      here.classList.remove('win');
+      fought = true;
+      await wait(rnd(9000, 12000)); // vinnaren får vara ensam en stund
+    } else {
+      here.classList.remove('in');
+      await wait(350);
+      away.classList.add('in');
+      [here, away] = [away, here];
+      fought = false;
+      await wait(rnd(6000, 9000));
+    }
+  }
+}
+
 export function applySeason() {
   const bar = document.querySelector('.topbar');
   if (!bar) return;
   bar.querySelector('.season')?.remove();
+  bar.querySelector('.duo')?.remove(); // stoppar även playDuo
+  removeGift();
   document.body.className = document.body.className.replace(/\bs-\w+/g, '').trim();
   if (localStorage.getItem('matsedel.season') === 'off') return;
   const forced = new URLSearchParams(location.search).get('season');
-  const s = forced || seasonFor();
+  const s = forced || seasonFor(now());
   if (!s) return;
   document.body.classList.add('s-' + s);
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; // bara den stilla symbolen
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (s === 'snow') addDuo(bar, still);
+  if (isJulafton(now())) addGift(bar, { now, tomte: TOMTE, still });
+  if (still) return; // bara den stilla symbolen
   const layer = document.createElement('div');
   layer.className = 'season';
   layer.setAttribute('aria-hidden', 'true');
   let html = '';
-  if (s === 'snow' || s === 'xmas') {
+  if (s === 'snow') {
     for (let i = 0; i < 16; i++) {
       const size = rnd(3, 6.5).toFixed(1);
       html += `<i class="flake" style="left:${rnd(0, 100).toFixed(1)}%;width:${size}px;height:${size}px;animation-duration:${rnd(5, 10).toFixed(1)}s;animation-delay:-${rnd(0, 10).toFixed(1)}s;--drift:${rnd(-14, 14).toFixed(0)}px"></i>`;
@@ -75,3 +150,10 @@ export function applySeason() {
 
 window.applySeason = applySeason;
 applySeason();
+// Appen kan ligga öppen över midnatt: byt effekt när den tas fram en ny dag
+let shownDay = now().toDateString();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || now().toDateString() === shownDay) return;
+  shownDay = now().toDateString();
+  applySeason();
+});
