@@ -31,6 +31,8 @@
   --star-strong: #e0a000;
   --on-star: #2b1d00;
   --snow: #a9bccb;
+  --fig-line: #a9bccb;
+  --fig-cloud: #d3dde5;
   --star-top: color-mix(in srgb, var(--star-strong) 45%, var(--card));
   --radius: 14px;
   --tabbar: 64px;
@@ -70,6 +72,8 @@
   --star-soft: #3b3017;
   --star-strong: #f5c451;
   --snow: #e9f1f7;
+  --fig-line: transparent;
+  --fig-cloud: #56636b;
   --on-star: #1a1100;
   --star-top: color-mix(in srgb, var(--star-strong) 78%, #000);
   color-scheme: dark;
@@ -332,9 +336,8 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .season .petal { position: absolute; top: -12px; font-style: normal; font-size: 11px; color: #f2c94c; opacity: .8; animation: flake linear infinite; }
 .s-easter .season .petal { color: #f5d76e; font-size: 16px; }
 /* Liten symbol efter rubriken på högtidsdagar */
-.s-xmas .topbar h1::after, .s-birthday .topbar h1::after, .s-easter .topbar h1::after, .s-midsummer .topbar h1::after, .s-hearts .topbar h1::after {
+.s-birthday .topbar h1::after, .s-easter .topbar h1::after, .s-midsummer .topbar h1::after, .s-hearts .topbar h1::after {
   display: inline-block; margin-left: 8px; font-size: .8em; animation: bob 2.4s ease-in-out infinite; }
-.s-xmas .topbar h1::after { content: "🎅"; }
 .s-birthday .topbar h1::after { content: "🎂"; }
 .season .confetti { position: absolute; top: -8px; width: 5px; height: 8px; border-radius: 1px; opacity: .9; animation: confetti linear infinite; }
 @keyframes confetti { to { transform: translate(var(--drift), 90px) rotate(var(--r)); opacity: 0; } }
@@ -343,6 +346,24 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .s-hearts .topbar h1::after { content: "❤️"; }
 @keyframes bob { 50% { transform: translateY(-3px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .topbar h1::after { animation: none !important; } }
+
+/* Tomten och snögubben (playDuo i seasonal.js). Klipps bara nertill, så att de kan sjunka ner och dyka upp. */
+.duo { flex: none; width: 60px; height: 36px; margin-right: auto; pointer-events: none; clip-path: inset(-30px -40px 0 -10px); }
+.duo svg { position: absolute; left: 0; bottom: 0; height: 36px; }
+.duo .fig { width: 32px; transform: translateY(110%); transform-origin: 50% 100%; transition: transform .35s cubic-bezier(.3,1.3,.5,1); }
+.duo .fig.side { transform: translate(28px, 110%); }
+.duo .fig.in { transform: none; }
+.duo .fig.in.side { transform: translateX(28px); }
+.duo .cloud { width: 60px; opacity: 0; }
+.duo.angry .fig { animation: duoAngry .14s linear infinite alternate; }
+.duo.fight .fig { opacity: 0; }
+.duo.fight .cloud { opacity: 1; animation: duoCloud .3s ease-in-out infinite alternate; }
+.duo .fig.win { animation: duoWin .45s ease-out 2; }
+.duo .fig.flung { animation: duoFlung .7s ease-out both; }
+@keyframes duoAngry { from { rotate: -5deg; } to { rotate: 5deg; } }
+@keyframes duoCloud { from { transform: scale(.9) rotate(-5deg); } to { transform: scale(1.06) rotate(5deg); } }
+@keyframes duoWin { 50% { translate: 0 -5px; } }
+@keyframes duoFlung { from { transform: translateX(28px); } to { transform: translate(62px, -22px) rotate(200deg) scale(.6); opacity: 0; } }
 
 /* Planera ligger nere till höger, så att rättens namn får hela bredden */
 .recipe-item { position: relative; }
