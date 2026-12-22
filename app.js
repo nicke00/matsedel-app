@@ -27,7 +27,7 @@ const state = {
   shopSpan: 1,
   protein: '',
   kind: 'mat',         // receptlistan visar mat eller bakverk         // receptfilter på proteintyp ('' = alla)         // antal veckor som visas tillsammans på Inköp         // receptfilter: alla | egna | hamtade       // vilken vecka som visas, relativt innevarande
-  shop: { status: {}, extras: [] },              // status[key] = 'have' | 'buy'
+  shop: { status: {}, extras: [] },              // status[key] = 'have' (klart: köpt eller finns redan) | 'buy'
   settings: { proxy: '' },
   sort: localStorage.getItem('matsedel.sort') || 'pop',
 };
@@ -58,11 +58,6 @@ async function load() {
     state.shop.extras.forEach((e) => (e.week ||= wk));
   }
   state.shop.swaps ||= [];
-  // Egna varor som inte bockats som hemma eller tagits bort följer med till den nya veckan
-  const nowWk = weekKey(0);
-  let moved = false;
-  state.shop.extras.forEach((e) => { if (!e.have && e.week < nowWk) { e.week = nowWk; moved = true; } });
-  if (moved) await storage.set('shop', state.shop);
   state.settings = await storage.get('settings', state.settings);
   if (!state.recipes.length && !(await storage.get('seeded', false))) {
     state.recipes = [exampleRecipe()];
@@ -738,7 +733,7 @@ function renderWeek(view) {
     state.plan.weeks[weekKey(state.weekOffset)] = [[], [], [], [], [], [], []];
     const wk = weekKey(state.weekOffset);
     state.shop.status = Object.fromEntries(Object.entries(state.shop.status).filter(([k]) => !k.startsWith(wk + '|')));
-    state.shop.extras = state.shop.extras.filter((e) => e.week !== wk);
+    state.shop.extras = state.shop.extras.filter((e) => extraWeek(e) !== wk);
     state.shop.swaps = state.shop.swaps.filter((e) => e.week !== wk);
     await save('plan'); await save('shop'); render();
   };
@@ -896,7 +891,10 @@ function shoppingItems() {
 // Bockningar och egna varor sparas per vecka
 const sk = (key) => weekKey(state.weekOffset) + (state.shopSpan > 1 ? '+' + state.shopSpan : '') + '|' + key;
 const statusOf = (key) => state.shop.status[sk(key)] || 'buy';
-const weekExtras = () => { const ks = spanOffsets().map((o) => weekKey(o)); return state.shop.extras.filter((e) => ks.includes(e.week)); };
+// Egna varor som inte är avbockade följer med till innevarande vecka. Veckan räknas ut här och
+// sparas inte vid start: då skulle en telefon med gammal lista skriva över vad andra redan handlat.
+const extraWeek = (e) => (!e.have && e.week < weekKey(0) ? weekKey(0) : e.week);
+const weekExtras = () => { const ks = spanOffsets().map((o) => weekKey(o)); return state.shop.extras.filter((e) => ks.includes(extraWeek(e))); };
 function spanHtml() {
   return `<div class="chips" style="margin-bottom:10px">${[1, 2, 3, 4].map((n) => `<button class="chip small ${state.shopSpan === n ? 'on' : ''}" data-span="${n}">${n === 1 ? '1 vecka' : n + ' veckor'}</button>`).join('')}</div>`;
 }
@@ -910,25 +908,22 @@ function updateBadge() {
   b.textContent = n; b.hidden = !n;
 }
 
+const checkHtml = (attr, id, done, name) =>
+  `<button type="button" class="check" role="checkbox" aria-checked="${done}" aria-label="${esc(name)}" ${attr}="${esc(id)}"><span></span></button>`;
+
 function shopRow(it) {
   const st = statusOf(it.key);
   const amount = [formatAmount(it.amount), it.unit].filter(Boolean).join(' ');
   return `<div class="shop-row ${st}">
+    ${checkHtml('data-check', it.key, st === 'have', it.name)}
     <div class="txt" data-swap="${esc(it.key)}" role="button" style="cursor:pointer"><b>${esc(it.name)}</b>${amount ? ' · ' + esc(amount) : ''}<small>${(() => { const sw = (it.src || []).filter((x) => x.swapped); if (!sw.length) return esc(it.recipes.join(', ')); const was = [...new Map(sw.map((x) => [x.recipe, x])).values()].map((x) => `${x.origLine.toLowerCase()} i ${x.recipe}`); const rest = it.recipes.filter((n) => !sw.some((x) => x.recipe === n)); return esc('ersätter ' + was.join(', ') + (rest.length ? ' · ' + rest.join(', ') : '')); })()}</small></div>
-    <div class="seg" data-key="${esc(it.key)}">
-      <button class="buy ${st === 'buy' ? 'on' : ''}" data-s="buy">Handla</button>
-      <button class="have ${st === 'have' ? 'on' : ''}" data-s="have">Har hemma</button>
-    </div>
   </div>`;
 }
 
 function extraRow(e) {
   return `<div class="shop-row ${e.have ? 'have' : 'buy'}">
+    ${checkHtml('data-check-extra', e.id, !!e.have, e.name)}
     <div class="txt"><b>${esc(e.name)}</b><small>Egen vara</small></div>
-    <div class="seg" data-extra="${e.id}">
-      <button class="buy ${!e.have ? 'on' : ''}" data-s="buy">Handla</button>
-      <button class="have ${e.have ? 'on' : ''}" data-s="have">Har hemma</button>
-    </div>
     <button class="stepper" data-del-extra="${e.id}" aria-label="Ta bort">×</button>
   </div>`;
 }
@@ -947,26 +942,35 @@ function renderShop(view) {
   const nBuy = buyMain.length + exBuy.length, nHave = have.length + exHave.length;
   const tab = (k, n, label) => `<button type="button" class="pill ${k}" data-page="${k}" aria-pressed="${page === k}" style="border:0;font:inherit;font-weight:700;cursor:pointer;${page === k ? '' : 'opacity:.45'}">${n} ${label}</button>`;
   const empty = !items.length && !extras.length;
-  view.innerHTML = `
+  // Fältet för egna varor ritas bara en gång. Byts det ut stängs tangentbordet, och det man håller på att skriva försvinner.
+  if (!$('#extraForm', view)) {
+    view.innerHTML = `<div id="shopHead"></div>${extraForm()}<div id="shopList"></div>`;
+    bindExtra(view);
+  }
+  $('#shopHead', view).innerHTML = `
     ${weekNavHtml()}${spanHtml()}
     ${state.shopSpan > 1 ? `<p class="hint" style="margin-top:-4px">Sammanlagt v.${isoWeek(mondayOf(state.weekOffset)).week}–${isoWeek(mondayOf(state.weekOffset + state.shopSpan - 1)).week}</p>` : ''}
-    ${extraForm()}
+  `;
+  $('#shopList', view).innerHTML = `
     ${empty ? `<div class="empty"><div class="big">🛒</div><p>Inköpslistan fylls i automatiskt när du lägger recept på veckan.</p></div>` : `
-    <div class="summary" role="tablist" style="margin-top:12px">${tab('buy', nBuy, 'att handla')}${tab('have', nHave, 'har hemma')}</div>
+    <div class="summary" role="tablist" style="margin-top:12px">${tab('buy', nBuy, 'att handla')}${tab('have', nHave, 'klart')}</div>
     ${page === 'buy' ? `
-      ${nBuy ? `<div class="card" style="margin-top:12px">${rows(buyMain, exBuy)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Allt är bockat som hemma 🎉</p>'}
+      ${nBuy ? `<div class="card" style="margin-top:12px">${rows(buyMain, exBuy)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Allt är klart 🎉</p>'}
       ${buyOpt.length ? `<div class="section-title"><span>Tillbehör (valfritt)</span></div><div class="card" style="opacity:.75">${rows(buyOpt, [])}</div>` : ''}
       <div class="actions"><button class="btn primary" id="share2">${ICON.share.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"')} Dela inköpslistan</button></div>`
-    : nHave ? `<div class="card" style="margin-top:12px">${rows(have, exHave)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Inget markerat som hemma än.</p>'}`}
+    : nHave ? `<div class="card" style="margin-top:12px">${rows(have, exHave)}</div>` : '<p class="hint" style="text-align:center;margin:18px 0">Inget avbockat än.</p>'}`}
   `;
   view.querySelectorAll('[data-page]').forEach((b) => (b.onclick = () => { state.shopPage = b.dataset.page; render(); }));
-  view.querySelectorAll('.seg[data-key] button').forEach((b) => (b.onclick = async () => {
-    state.shop.status[sk(b.parentElement.dataset.key)] = b.dataset.s;
+  view.querySelectorAll('[data-check]').forEach((b) => (b.onclick = async () => {
+    const key = b.dataset.check;
+    state.shop.status[sk(key)] = statusOf(key) === 'have' ? 'buy' : 'have';
     await save('shop'); render();
   }));
-  view.querySelectorAll('.seg[data-extra] button').forEach((b) => (b.onclick = async () => {
-    const e = state.shop.extras.find((x) => x.id === b.parentElement.dataset.extra);
-    e.have = b.dataset.s === 'have';
+  view.querySelectorAll('[data-check-extra]').forEach((b) => (b.onclick = async () => {
+    const e = state.shop.extras.find((x) => x.id === b.dataset.checkExtra);
+    if (!e) return;
+    e.week = extraWeek(e);
+    e.have = !e.have;
     await save('shop'); render();
   }));
   view.querySelectorAll('[data-del-extra]').forEach((b) => (b.onclick = async () => {
@@ -976,7 +980,6 @@ function renderShop(view) {
   view.querySelectorAll('[data-swap]').forEach((el) => (el.onclick = () => openSwap(items.find((i) => i.key === el.dataset.swap))));
   const sh = $('#share2', view); if (sh) sh.onclick = shareList;
   bindWeekNav(view); bindSpan(view);
-  bindExtra(view);
 }
 
 // Förslag på liknande varor när man byter ut något i inköpslistan
@@ -1045,16 +1048,21 @@ function openSwap(it) {
 }
 
 function extraForm() {
-  return `<form class="add-extra" id="extraForm"><input id="extraIn" placeholder="Lägg till vara, t.ex. kaffe" autocomplete="off"><button class="btn primary">Lägg till</button></form>`;
+  return `<form class="add-extra" id="extraForm"><input id="extraIn" placeholder="Lägg till vara, t.ex. kaffe" autocomplete="off" enterkeyhint="enter"><button class="btn primary">Lägg till</button></form>`;
 }
 function bindExtra(view) {
-  $('#extraForm', view).onsubmit = async (e) => {
+  const form = $('#extraForm', view), input = $('#extraIn', view);
+  // knappen tar inte fokus från fältet, så tangentbordet står kvar och man kan skriva nästa vara
+  $('button', form).onmousedown = (e) => e.preventDefault();
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const v = $('#extraIn', view).value.trim();
+    input.focus();
+    const v = input.value.trim();
     if (!v) return;
+    input.value = '';
+    state.shopPage = 'buy'; // visa att varan hamnade i listan
     state.shop.extras.push({ id: uid(), name: v, have: false, week: weekKey(state.weekOffset) });
     await save('shop'); render();
-    $('#extraIn').focus();
   };
 }
 
@@ -1566,6 +1574,12 @@ function hideSplash() {
   sync.initSync({
     localStore: localAdapter,
     onRemoteChange: async () => { await load(); render(); },
+  });
+  // Appen kan ligga öppen över ett veckoskifte: visa den nya veckan när den tas fram igen
+  let shownWeek = weekKey(0);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || weekKey(0) === shownWeek) return;
+    shownWeek = weekKey(0); render();
   });
   state.tab = sessionStorage.getItem('matsedel.tab') || 'recipes';
   if (sync.syncState().loggedIn) community.loadProfile().then(() => community.refreshMine()).then(() => { if (state.tab === 'recipes') render(); }).catch(() => {});

@@ -11,6 +11,7 @@ http.createServer(async (req, res) => {
   const sess = (email) => ({ access_token: 'tok-' + email, refresh_token: 'ref-' + email, expires_in: 3600, user: { email, id: email } });
   if (p === '/auth/v1/signup') { if (users[body.email]) return send(res, 422, { msg: 'User already registered' }); users[body.email] = body.password; return send(res, 200, sess(body.email)); }
   if (p === '/auth/v1/token' && u.searchParams.get('grant_type') === 'password') return users[body.email] === body.password ? send(res, 200, sess(body.email)) : send(res, 400, { error_description: 'Invalid login credentials' });
+  if (p === '/auth/v1/token' && u.searchParams.get('grant_type') === 'refresh_token') return send(res, 200, sess(body.refresh_token.slice(4)));
   if (p === '/auth/v1/verify') return body.token === '123456' ? send(res, 200, sess(body.email)) : send(res, 403, { msg: 'Token has expired or is invalid' });
   if (p === '/auth/v1/logout') return send(res, 204);
   if (!user) return send(res, 401, { message: 'no auth' });
@@ -19,7 +20,7 @@ http.createServer(async (req, res) => {
   if (p === '/rest/v1/households') return send(res, 200, mine);
   if (p === '/rest/v1/rpc/create_household') { const h = { id: 'h' + households.length, name: body.p_name, invite_code: 'ABC12' + households.length }; households.push(h); members.push({ h: h.id, u: user }); return send(res, 200, h); }
   if (p === '/rest/v1/rpc/join_household') { const h = households.find(x => x.invite_code === body.p_code.trim().toUpperCase()); if (!h) return send(res, 400, { message: 'Okänd kod' }); members.push({ h: h.id, u: user }); return send(res, 200, h); }
-  if (p === '/rest/v1/docs' && req.method === 'POST') { for (const r of body) { if (!mine.some(h => h.id === r.household_id)) return send(res, 403, { message: 'rls' }); docs.set(r.household_id + '|' + r.key, { ...r, updated_at: new Date(++clock).toISOString() }); } return send(res, 201); }
+  if (p === '/rest/v1/docs' && req.method === 'POST') { const saved = []; for (const r of body) { if (!mine.some(h => h.id === r.household_id)) return send(res, 403, { message: 'rls' }); clock = Math.max(clock + 1, Date.now()); const d = { ...r, updated_at: new Date(clock).toISOString() }; docs.set(r.household_id + '|' + r.key, d); saved.push({ key: d.key, updated_at: d.updated_at }); } return /return=representation/.test(req.headers.prefer || '') ? send(res, 201, saved) : send(res, 201); }
   if (p === '/rest/v1/docs') {
     const hh = u.searchParams.get('household_id').slice(3); const gt = u.searchParams.get('updated_at');
     if (!mine.some(h => h.id === hh)) return send(res, 200, []);

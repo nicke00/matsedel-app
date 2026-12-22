@@ -1,4 +1,4 @@
-// Inköp: egna varor i vanliga listan, Lägg till överst, flikarna Att handla / Har hemma.
+// Inköp: egna varor i vanliga listan, Lägg till överst, flikarna Att handla / Klart.
 // Kräver Playwright och en server: python3 -m http.server 8765, kör sedan node tests/shop.e2e.mjs
 import { chromium } from 'playwright';
 const b = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });
@@ -13,11 +13,18 @@ const first = await p.evaluate(() => { const v = document.querySelector('#view')
 await p.fill('#extraIn', 'Kaffe'); await p.press('#extraIn', 'Enter'); await p.waitForTimeout(200);
 const names = async () => (await p.locator('.shop-row .txt').allInnerTexts()).map(t => t.replace(/\n/g, ' / '));
 console.log(scheme, first, '| handla:', (await names()).filter(t => /Kaffe|Ris/.test(t)), '| övrigt-rubrik:', await p.locator('text=Övrigt').count());
-await p.locator('.shop-row', { hasText: 'Kaffe' }).locator('[data-s=have]').click(); await p.waitForTimeout(150);
+await p.locator('.shop-row', { hasText: 'Kaffe' }).locator('.check').click(); await p.waitForTimeout(150);
 console.log('  handla har kaffe?', (await names()).some(t => t.includes('Kaffe')), '| flikar:', await p.locator('[data-page]').allInnerTexts());
 await p.click('[data-page=have]'); await p.waitForTimeout(150);
-console.log('  har hemma:', await names());
-
+console.log('  klart:', await names());
+await p.locator('.shop-row', { hasText: 'Kaffe' }).locator('.check').click(); await p.click('[data-page=buy]'); await p.waitForTimeout(150);
+console.log('  tillbaka i handla efter ny bock?', (await names()).some(t => t.includes('Kaffe')));
+// flera varor i rad: fältet får aldrig tappa fokus (då stängs tangentbordet), varken med enter eller knappen
+await p.evaluate(() => { window.blurs = 0; document.querySelector('#extraIn').addEventListener('blur', () => window.blurs++); });
+await p.click('#extraIn'); await p.keyboard.type('Te'); await p.keyboard.press('Enter');
+await p.keyboard.type('Saft'); await p.click('#extraForm button');
+await p.keyboard.type('Kex'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+console.log('  flera i rad:', (await names()).filter(t => /^(Te|Saft|Kex) /.test(t)).length, 'av 3 | tappat fokus:', await p.evaluate(() => window.blurs), '| fältet tomt?', (await p.inputValue('#extraIn')) === '');
 await ctx.close();
 }
 console.log('errors', errors); await b.close();

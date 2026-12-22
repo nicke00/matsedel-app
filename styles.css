@@ -141,7 +141,7 @@ main { padding: 4px 16px calc(var(--tabbar) + var(--safe-b) + 90px); max-width: 
 .recipe-item { display: flex; align-items: center; gap: 12px; }
 .recipe-item .thumb { width: 52px; height: 52px; border-radius: 10px; background: var(--green-soft) center/cover; flex: none; display: grid; place-items: center; font-size: 22px; }
 .recipe-item .meta { flex: 1; min-width: 0; }
-.recipe-item h3 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recipe-item h3 { margin: 0; font-size: 17px; }
 .recipe-item p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .days-mini { display: flex; gap: 3px; margin-top: 6px; }
 .days-mini span { font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: var(--green-soft); color: var(--green); }
@@ -171,12 +171,15 @@ main { padding: 4px 16px calc(var(--tabbar) + var(--safe-b) + 90px); max-width: 
 .shop-row .txt { flex: 1; min-width: 0; }
 .shop-row .txt b { font-weight: 600; }
 .shop-row .txt small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Bock: stor tryckyta runt en liten ring */
+.check { flex: none; width: 44px; height: 44px; margin: -4px 0 -4px -9px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.check span { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; transition: background .15s, border-color .15s; }
+.check[aria-checked="true"] span { background: var(--green); border-color: var(--green); }
+.check[aria-checked="true"] span::after { content: ''; width: 6px; height: 11px; margin-top: -3px; border: solid var(--on-green); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .shop-row.have .txt { color: var(--muted); }
 .shop-row.have .txt b { text-decoration: line-through; font-weight: 500; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
 .seg button { border: 0; background: var(--card); padding: 0 10px; height: 36px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.seg button.on.buy { background: var(--orange-soft); color: var(--orange); }
-.seg button.on.have { background: var(--green-soft); color: var(--green); }
 .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 4px 6px; display: flex; justify-content: space-between; }
 .summary { display: flex; gap: 8px; margin-bottom: 4px; }
 .summary .pill { flex: 1; text-align: center; padding: 10px; border-radius: 12px; font-weight: 700; }
@@ -270,7 +273,7 @@ label.field textarea { min-height: 120px; resize: vertical; }
 @keyframes tabIn { from { opacity: 0; transform: translateY(4px); } }
 
 /* Tryckkänsla: krymper lite vid tryck */
-.btn, .chip, .icon-btn, .fab, .day-chip, .picker-item, .seg button, .add-meal, .stepper, .leg, .recipe-item, .tabbar button {
+.btn, .chip, .icon-btn, .fab, .day-chip, .picker-item, .seg button, .check, .add-meal, .stepper, .leg, .recipe-item, .tabbar button {
   transition: transform .12s ease, background-color .2s, color .2s;
 }
 .btn:active, .chip:active, .icon-btn:active, .fab:active, .day-chip:active, .picker-item:active,
@@ -291,9 +294,10 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .legend { margin-bottom: 16px; }
 .recipe-item .thumb { background-color: color-mix(in srgb, var(--tag, var(--green)) 20%, var(--card)); }
 
-/* Betyg som guldbricka efter namnet (val A) */
-.recipe-item h3 { display: flex; align-items: center; gap: 6px; }
-.recipe-item h3 .r-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Betyg som guldbricka efter namnet (val A), på egen rad när namnet är långt.
+   Namnet radbryts och klipps först efter tre rader. */
+.recipe-item h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; line-height: 1.25; }
+.recipe-item h3 .r-name { min-width: 0; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; hyphens: auto; overflow-wrap: anywhere; }
 .r-pill { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 10px; background: var(--star-soft); color: var(--star); font-size: 13px; font-weight: 700; letter-spacing: 0; }
 /* Intensitet: neutral bricka, guldstjärnan lyser starkare ju högre betyg; 5 = helt guld */
 .r-pill { background: color-mix(in srgb, var(--text) 7%, var(--card)); color: var(--text); }
@@ -339,3 +343,9 @@ label.field textarea { min-height: 120px; resize: vertical; }
 .s-hearts .topbar h1::after { content: "❤️"; }
 @keyframes bob { 50% { transform: translateY(-3px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .topbar h1::after { animation: none !important; } }
+
+/* Planera ligger nere till höger, så att rättens namn får hela bredden */
+.recipe-item { position: relative; }
+.recipe-item [data-plan] { position: absolute; right: 16px; bottom: 16px; }
+.recipe-item:has([data-plan]) :is(p, .days-mini) { padding-right: 88px; }
+.recipe-item .days-mini { flex-wrap: wrap; }
