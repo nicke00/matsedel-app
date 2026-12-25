@@ -53,7 +53,7 @@ check('synk till egen enhet', await D.cards(), old ? ['Packa'] : ['Packa', 'Heml
 // sambon har ett eget konto i samma hushåll och ska aldrig få den egna listan
 const code = await N.p.evaluate(() => JSON.parse(localStorage.getItem('matsedel.sync.meta')).household.invite_code);
 const S = await phone('Sambo', { login: ['sambo@x.se', '#signup'] });
-await S.p.click('#settingsBtn'); await S.p.click('#sJoin'); await S.p.fill('#code', code); await S.p.click('#go'); await S.p.waitForSelector('#sNow'); await S.p.waitForTimeout(400); await S.close();
+await S.p.click('#settingsBtn'); await S.p.click('#accFold summary'); await S.p.click('#sJoin'); await S.p.fill('#code', code); await S.p.click('#go'); await S.p.waitForSelector('#sNow'); await S.p.waitForTimeout(400); await S.close();
 await S.p.click('[data-tab=lists]'); check('sambon ser bara hushållets lista', await S.cards(), ['Packa']);
 check('den egna listan finns inte alls i sambons telefon', await S.p.evaluate(() => JSON.stringify(localStorage).includes('Hemlig')), false);
 await S.p.click('[data-list]'); await S.tick('Vantar'); await S.add('Karta'); await S.p.waitForTimeout(1300); await S.sync(); await N.sync();

@@ -1220,40 +1220,35 @@ async function shareList() {
 function openSettings() {
   openSheet(`
     <h2>Inställningar</h2>
-    ${sync.syncConfigured ? `<div class="section-title"><span>Hushåll och synk</span></div>${syncStatusHtml()}` : ''}
-    <div class="section-title"><span>Utseende</span></div>
-    <div class="seg theme-seg" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" class="${(localStorage.getItem('matsedel.theme') || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="hint">Auto följer telefonens inställning.</p>
-    <div class="seg theme-seg" id="seasonSeg" style="margin-top:10px">${[['on', 'Säsongseffekter på'], ['off', 'Av']].map(([k, l]) => `<button type="button" data-season="${k}" class="${(localStorage.getItem('matsedel.season') || 'on') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="hint">Snö, tomte och snögubbe i december, en överraskning på julafton, raketer på nyår m.m. i rubriken.</p>
+    ${sync.syncConfigured ? syncStatusHtml() : ''}
+    <h3 class="set-title">Utseende</h3>
+    <div class="switch three" id="themeSeg">${[['auto', 'Auto'], ['light', 'Ljust'], ['dark', 'Mörkt']].map(([k, l]) => `<button type="button" data-theme="${k}" aria-pressed="${(localStorage.getItem('matsedel.theme') || 'auto') === k}">${l}</button>`).join('')}</div>
+    <label class="set-row"><span>Säsongseffekter<small>Snö i december, raketer på nyår</small></span><input type="checkbox" role="switch" class="toggle" id="season" ${localStorage.getItem('matsedel.season') === 'off' ? '' : 'checked'}></label>
     <details class="fold"><summary>Säkerhetskopia</summary>
-    <p class="hint">Allt sparas i telefonen${sync.syncState().household ? ' och synkas med hushållet' : ''}. En kopia kan användas för att flytta data, t.ex. in i ett hushåll.</p>
-    <div class="row"><button class="btn" id="exp">Exportera</button><label class="btn">Importera<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
+    <p class="hint">Spara allt i en fil, eller läs in en fil du sparat tidigare.</p>
+    <div class="row"><button class="btn" id="exp">Spara kopia</button><label class="btn">Läs in kopia<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
     </details>
     <details class="fold"><summary>Avancerat</summary>
-    <label class="field">Egen proxy för receptimport (valfritt)
+    <label class="field">Egen adress för receptimport
       <input id="proxy" placeholder="https://min-proxy.workers.dev/?url={url}" value="${esc(state.settings.proxy)}">
     </label>
-    <p class="hint">Lämna tomt för att använda gratis publika proxyer.</p>
+    <p class="hint">Lämna tomt om du inte vet vad det är.</p>
     <div class="actions"><button class="btn primary" id="saveSet">Spara</button></div>
     </details>
   `, (sheet) => {
     const hh = $('#hh', sheet);
     if (hh) hh.onclick = openHousehold;
     bindSyncStatus(sheet);
-    $('#seasonSeg', sheet).onclick = (e) => {
-      const btn = e.target.closest('button[data-season]');
-      if (!btn) return;
-      localStorage.setItem('matsedel.season', btn.dataset.season);
+    $('#season', sheet).onchange = (e) => {
+      localStorage.setItem('matsedel.season', e.target.checked ? 'on' : 'off');
       window.applySeason?.();
-      $('#seasonSeg', sheet).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
     };
     $('#themeSeg', sheet).onclick = (e) => {
       const btn = e.target.closest('button[data-theme]');
       if (!btn) return;
       localStorage.setItem('matsedel.theme', btn.dataset.theme);
       window.applyTheme?.();
-      $('#themeSeg', sheet).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+      $('#themeSeg', sheet).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === btn));
     };
     $('#exp', sheet).onclick = async () => {
       const dump = await storage.exportAll();
@@ -1293,22 +1288,22 @@ function syncStatusText(st) {
 // Statusruta i Inställningar: visar tydligt om kontot och hushållet är kopplade
 function syncStatusHtml() {
   const st = sync.syncState();
-  if (!st.loggedIn) return '<button class="btn block" id="hh">Dela med hushållet: logga in</button><p class="hint">Inte inloggad. Allt sparas bara i den här telefonen.</p>';
-  const who = `<p style="margin:0 0 4px"><b>✓ Inloggad</b> som ${esc(st.email)}</p>`;
-  if (!st.household) return `<div class="card">${who}<p class="hint" style="margin:0">Inget hushåll kopplat än. Skapa ett eller gå med med en kod för att synka med andra.</p></div>
-    <button class="btn block" id="hh">Skapa eller gå med i hushåll</button>
-    <div class="actions"><button class="btn" id="sOut">Logga ut</button></div>`;
+  if (!st.loggedIn) return '<button class="btn primary block" id="hh">Logga in</button><p class="hint set-note">Då delar ni recept, inköp och listor hemma. Just nu sparas allt bara i den här telefonen.</p>';
+  if (!st.household) return `<button class="btn primary block" id="hh">Välj hushåll</button>
+    <p class="hint set-note">Du är inloggad som ${esc(st.email)}. Välj ett hushåll för att dela med andra.</p>
+    <button type="button" class="btn block" id="sOut">Logga ut</button>`;
   const s = syncStatusText(st);
-  return `<div class="card">${who}
-    <p style="margin:0 0 4px">Hushåll: <b>${esc(st.household.name)}</b></p>
-    <p style="margin:0 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">Inbjudningskod: <b style="letter-spacing:.12em">${esc(st.household.invite_code)}</b> <button type="button" class="chip small" id="sCopy">Kopiera</button></p>
-    <p class="hint" style="margin:0 0 4px">${state.recipes.length} recept i den här enheten · ${st.cloudRecipes} i molnet</p>
-    <p class="${s.ok ? 'hint' : 'error'}" id="sStatus" style="margin:0">${s.ok ? '<span style="color:var(--green)">● </span>' : ''}${esc(s.text)}</p>
+  return `<div class="card">
+    <div class="set-home"><div><b>${esc(st.household.name)}</b><p class="${s.ok ? 'hint' : 'error'}" id="sStatus">${esc(s.text)}</p></div><button type="button" class="btn small" id="sNow">Synka nu</button></div>
+    <div class="set-home"><div><p class="hint">Inbjudningskod</p><b class="set-code">${esc(st.household.invite_code)}</b></div><button type="button" class="btn small" id="sCopy">Kopiera</button></div>
   </div>
-  ${st.vardag ? '' : '<p class="warn">Databasen är inte uppdaterad för Vardag. Kör filen vardag.sql i Supabase, så synkas även listor med bara dig och det går att dela listor med länk.</p>'}
+  ${st.vardag ? '' : '<p class="warn">Ett steg återstår: kör filen vardag.sql i Supabase. Sedan går det att dela listor med länk, och listor med bara dig synkas.</p>'}
   ${st.households > 1 ? `<p class="hint">Kontot är med i ${st.households} hushåll. <button type="button" class="chip small" id="sMerge">Slå ihop till ett</button></p>` : ''}
-  <div class="actions"><button class="btn" id="sOut">Logga ut</button><button class="btn danger" id="sLeave">Lämna hushållet</button><button class="btn primary" id="sNow">Synka nu</button></div>
-  <button type="button" class="chip small" id="sJoin" style="margin-top:4px">Gå med i ett annat hushåll med kod</button>`;
+  <details class="fold" id="accFold"><summary>Konto</summary>
+    <p class="hint">Inloggad som ${esc(st.email)}. ${state.recipes.length} recept i telefonen, ${st.cloudRecipes} i molnet.</p>
+    <button type="button" class="btn block" id="sJoin">Byt hushåll med kod</button>
+    <div class="actions"><button type="button" class="btn danger" id="sLeave">Lämna hushåll</button><button type="button" class="btn" id="sOut">Logga ut</button></div>
+  </details>`;
 }
 
 function bindSyncStatus(sheet) {
@@ -1357,13 +1352,6 @@ function bindSyncStatus(sheet) {
   };
 }
 
-function syncLabel() {
-  const st = sync.syncState();
-  if (!st.loggedIn) return 'Dela med hushållet: logga in';
-  if (!st.household) return 'Skapa eller gå med i hushåll';
-  return `${st.household.name}: synkas` + (st.pending ? ` (${st.pending} väntar)` : '');
-}
-
 function openHousehold() {
   const st = sync.syncState();
   const fail = (sheet, e) => { const el = $('#err', sheet); el.textContent = e.message || String(e); el.hidden = false; };
@@ -1371,13 +1359,14 @@ function openHousehold() {
 
   if (!st.loggedIn) {
     return openSheet(`
-      <h2>Dela med hushållet</h2>
-      <p class="hint">Valfritt. Appen fungerar fullt ut utan konto. Logga in så synkas recept, veckomatsedel, inköp och listor mellan era telefoner. Appen fungerar som vanligt offline, och synkar när nätet finns.</p>
+      <h2>Logga in</h2>
+      <p class="hint">Då följer recept, veckor, inköp och listor med mellan era telefoner.</p>
       <label class="field">E-post<input id="email" type="email" inputmode="email" autocomplete="email" value="${esc(st.email)}"></label>
       <label class="field">Lösenord<input id="pw" type="password" autocomplete="current-password" minlength="6"></label>
-      <div class="actions"><button class="btn" id="signup">Skapa konto</button><button class="btn primary" id="signin">Logga in</button></div>
-      <p class="hint">Första gången: välj ett lösenord (minst 6 tecken) och tryck "Skapa konto".</p>
       <div class="error" id="err" hidden></div>
+      <button class="btn primary block" id="signin">Logga in</button>
+      <button class="btn plain block" id="signup">Skapa konto</button>
+      <p class="hint" style="text-align:center">Nytt konto? Välj ett lösenord med minst 6 tecken.</p>
     `, (sheet) => {
       const go = (fn, label) => async (e) => {
         const email = $('#email', sheet).value.trim();
