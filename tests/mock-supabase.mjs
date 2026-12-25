@@ -14,7 +14,28 @@ http.createServer(async (req, res) => {
   if (p === '/auth/v1/token' && u.searchParams.get('grant_type') === 'refresh_token') return send(res, 200, sess(body.refresh_token.slice(4)));
   if (p === '/auth/v1/verify') return body.token === '123456' ? send(res, 200, sess(body.email)) : send(res, 403, { msg: 'Token has expired or is invalid' });
   if (p === '/auth/v1/logout') return send(res, 204);
+  // vardag.sql: listor som delas med länk. Starta med VARDAG=0 för en databas där filen inte är körd.
+  const vardag = process.env.VARDAG !== '0'; globalThis.links ||= {};
+  const saveDoc = (hh, key, data) => { clock = Math.max(clock + 1, Date.now()); docs.set(hh + '|' + key, { household_id: hh, key, data, deleted: false, updated_at: new Date(clock).toISOString() }); };
+  const prefixOf = (hh, id, uid) => ['', `own:${uid}:`].find((x) => docs.get(`${hh}|${x}list:${id}`)?.deleted === false);
+  const shared = (l) => {
+    const pre = l && prefixOf(l.hh, l.id, l.by); if (pre == null) return null;
+    const d = docs.get(`${l.hh}|${pre}list:${l.id}`).data;
+    return { edit: l.edit, list: { id: l.id, name: d.name, color: d.color, icon: d.icon }, items: [...docs.values()].filter((x) => x.household_id === l.hh && x.key.startsWith(pre + 'item:') && !x.deleted && x.data.list === l.id).map((x) => ({ id: x.data.id, name: x.data.name, done: !!x.data.done, made: x.data.made, updatedAt: x.data.updatedAt })) };
+  };
+  if (vardag && p === '/rest/v1/rpc/shared_list') return send(res, 200, shared(links[body.p_token]));
+  if (vardag && p === '/rest/v1/rpc/shared_list_put') {
+    const l = links[body.p_token]; const pre = l && prefixOf(l.hh, l.id, l.by); if (pre == null) return send(res, 200, null);
+    if (!l.edit) return send(res, 400, { message: 'Listan går bara att läsa' });
+    for (const it of body.p_items) { const cur = docs.get(`${l.hh}|${pre}item:${it.id}`); const t = Date.now();
+      if (!cur) saveDoc(l.hh, `${pre}item:${it.id}`, { id: it.id, list: l.id, name: it.name, done: !!it.done, made: t, updatedAt: t });
+      else if (!cur.deleted) saveDoc(l.hh, cur.key, { ...cur.data, done: !!it.done, updatedAt: t }); }
+    return send(res, 200, shared(l));
+  }
   if (!user) return send(res, 401, { message: 'no auth' });
+  if (vardag && p === '/rest/v1/rpc/vardag_ready') return send(res, 200, true);
+  if (vardag && p === '/rest/v1/rpc/create_list_link') { if (prefixOf(body.p_household, body.p_list, user) == null) return send(res, 400, { message: 'Listan finns inte i molnet än' }); let t = Object.keys(links).find((k) => links[k].id === body.p_list && links[k].hh === body.p_household); t ||= [...Array(32)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''); links[t] = { hh: body.p_household, id: body.p_list, by: links[t]?.by || user, edit: body.p_edit }; return send(res, 200, { token: t, edit: body.p_edit }); }
+  if (vardag && p === '/rest/v1/rpc/delete_list_link') { for (const k of Object.keys(links)) if (links[k].id === body.p_list) delete links[k]; return send(res, 204); }
   const mine = households.filter(h => members.some(m => m.h === h.id && m.u === user));
   if (p === '/rest/v1/members' && req.method === 'DELETE') { const h = u.searchParams.get('household_id').slice(3); const i = members.findIndex(m => m.h === h && m.u === user); if (i >= 0) members.splice(i, 1); return send(res, 204); }
   if (p === '/rest/v1/households') return send(res, 200, mine);
@@ -24,7 +45,7 @@ http.createServer(async (req, res) => {
   if (p === '/rest/v1/docs') {
     const hh = u.searchParams.get('household_id').slice(3); const gt = u.searchParams.get('updated_at');
     if (!mine.some(h => h.id === hh)) return send(res, 200, []);
-    let rows = [...docs.values()].filter(d => d.household_id === hh && (!gt || d.updated_at > gt.slice(3))).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    let rows = [...docs.values()].filter(d => d.household_id === hh && (!gt || d.updated_at > gt.slice(3)) && (!d.key.startsWith('own:') || d.key.startsWith(`own:${user}:`))).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
     return send(res, 200, rows.slice(0, 500).map(({ key, data, deleted, updated_at }) => ({ key, data, deleted, updated_at })));
   }
   globalThis.profiles ||= {}; globalThis.pubs ||= [];

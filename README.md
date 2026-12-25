@@ -1,10 +1,13 @@
-# Matsedel (PWA)
+# Vardag (PWA)
 
-Enkel mobilapp för recept, veckomatsedel och inköpslista. Ren HTML/CSS/JS utan byggsteg.
+Enkel mobilapp för mat, inköp och listor i hemmet (hette tidigare Matsedel; adress, repo och lagringsnycklar har kvar det gamla namnet så att ingen data tappas). Ren HTML/CSS/JS utan byggsteg.
 
 - `storage.js` – lagringslager (localStorage nu, byt adapter för databas senare)
 - `ingredients.js` – tolka/slå ihop ingredienser
 - `importer.js` – import av recept från länk via schema.org JSON-LD (via gratis CORS-proxy)
+- `lists.js` – fliken Listor: hushållets och egna listor, delning
+- `shared.js` – listor som någon delat med länk (`#l=…`), fungerar utan konto
+- `symbols.js` – listornas symboler och färger
 - `sw.js` – offline-cache
 
 Kör lokalt: `python3 -m http.server` i mappen och öppna http://localhost:8000.
@@ -18,6 +21,10 @@ Telefonen är alltid primär lagring; `sync.js` skickar ändringar till hushåll
 2. SQL Editor → klistra in `supabase/schema.sql` → Run.
 3. Authentication → Sign In / Providers → Email: stäng av "Confirm email" (inloggning sker med e-post och lösenord, inga mejl behövs).
 4. Lägg Project URL och den publika nyckeln (anon/publishable) i `config.js`. Aldrig service_role-nyckeln.
+
+## Listor och delning med länk
+
+Kör `supabase/vardag.sql` i SQL Editor (efter `schema.sql`). Den låser egna listor ("Bara jag") till ägaren och lägger till funktionerna för delning med länk. Innan den är körd fungerar appen som vanligt, men egna listor stannar i telefonen och det går bara att dela en lista som text.
 
 ## Receptimport via egen Supabase-funktion
 

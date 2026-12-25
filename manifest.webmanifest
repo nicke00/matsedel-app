@@ -1,7 +1,7 @@
 {
-  "name": "Matsedel",
-  "short_name": "Matsedel",
-  "description": "Veckomatsedel, recept och inköpslista",
+  "name": "Vardag",
+  "short_name": "Vardag",
+  "description": "Mat, inköp och listor för hemmet",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",

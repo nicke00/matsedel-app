@@ -30,7 +30,7 @@ for (const [t, text] of [['12:51', 'Kalle Anka börjar om 2 tim 14 min'], ['14:0
 });
 for (const colorScheme of ['light', 'dark']) job(async () => {
   const p = await open('2026-12-24T12:51', { colorScheme });
-  for (const tab of ['week', 'shop', 'community', 'recipes']) {
+  for (const tab of ['shop', 'lists', 'mat', 'week', 'recipes']) {
     await p.click(`[data-tab="${tab}"]`);
     const fits = await p.evaluate(() => document.querySelector('.topbar').scrollWidth <= innerWidth && document.querySelector('#title').getClientRects().length === 1 && document.querySelector('#title').offsetHeight < 60);
     check(fits && await p.locator('.gift-btn').isVisible(), `${colorScheme}: rubriken får plats i ${tab}`);
