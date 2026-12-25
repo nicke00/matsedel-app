@@ -42,13 +42,14 @@ async function phone(name) {
   d.shop = () => d.p.click('[data-tab=shop]');
   d.sync = async () => { await d.p.evaluate(() => window.dispatchEvent(new Event('focus'))); await d.p.waitForTimeout(700); };
   d.list = async (page) => {
-    await d.p.click(`[data-page=${page}]`);
-    return (await d.p.locator('.shop-row b').allInnerTexts()).filter((n) => ['Kaffe', 'Mjölk', 'Bröd', 'Ost', 'Ris'].includes(n)).sort();
+    if (page === 'have') await d.unfold();
+    return (await d.p.locator(`#shop${page === 'have' ? 'Have' : 'Buy'} .shop-row b`).allInnerTexts()).filter((n) => ['Kaffe', 'Mjölk', 'Bröd', 'Ost', 'Ris'].includes(n)).sort();
   };
+  d.unfold = async () => { if (await d.p.locator('#shopFold[aria-expanded=false]').count()) await d.p.click('#shopFold'); };
   d.add = async (n) => { await d.p.fill('#extraIn', n); await d.p.press('#extraIn', 'Enter'); await d.p.waitForTimeout(50); };
   d.mark = async (n, s) => {
-    await d.p.click(`[data-page=${s === 'have' ? 'buy' : 'have'}]`);
-    await d.p.locator('.shop-row', { has: d.p.getByText(n, { exact: true }) }).locator('.check').click();
+    if (s !== 'have') await d.unfold();
+    await d.p.locator(`#shop${s === 'have' ? 'Buy' : 'Have'} .shop-row`, { has: d.p.getByText(n, { exact: true }) }).locator('.check').click();
   };
   return d;
 }
@@ -68,7 +69,6 @@ await S.open(); await S.p.waitForTimeout(500);
 await S.p.click('[data-plan]'); await S.p.click('[data-d="0"]'); await S.p.click('#done'); await S.shop();
 check('Egna varor följer med till ny vecka', await S.list('buy'), ['Bröd', 'Kaffe', 'Mjölk', 'Ost', 'Ris']);
 await S.mark('Kaffe', 'have'); await S.mark('Ris', 'have');
-await S.p.click('[data-page=buy]');
 await S.p.locator('.shop-row', { hasText: 'Mjölk' }).locator('[data-del-extra]').click();
 await S.p.waitForTimeout(1500);
 
@@ -92,7 +92,7 @@ for (const d of [N, S]) check(`${d.name}: tryck under pågående synk skriver in
 await S.mark('Kaffe', 'buy'); await S.p.waitForTimeout(1300);
 await N.ctx.route(API, (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()));
 await N.mark('Bröd', 'buy'); await N.p.waitForTimeout(1300);
-await N.p.reload(); await N.p.waitForSelector('[data-page=buy]'); await N.p.waitForTimeout(700);
+await N.p.reload(); await N.p.waitForSelector('#shopWeek'); await N.p.waitForTimeout(700);
 await N.mark('Ost', 'buy'); await N.p.waitForTimeout(1000);
 await N.fast(); await N.sync(); await S.sync();
 for (const d of [N, S]) check(`${d.name}: misslyckad sändning skriver inte över`, await d.list('buy'), ['Bröd', 'Kaffe', 'Ost']);

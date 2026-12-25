@@ -60,7 +60,8 @@ create policy "lämna hushåll" on public.members for delete to authenticated us
 
 drop policy if exists "hushållets dokument" on public.docs;
 create policy "hushållets dokument" on public.docs for all to authenticated
-  using (is_member(household_id)) with check (is_member(household_id));
+  using (is_member(household_id) and (not starts_with(key, 'own:') or starts_with(key, 'own:' || auth.uid()::text || ':')))
+  with check (is_member(household_id) and (not starts_with(key, 'own:') or starts_with(key, 'own:' || auth.uid()::text || ':'))); -- own: = egna listor, se vardag.sql
 
 -- Skapa hushåll (och bli medlem)
 create or replace function public.create_household(p_name text default 'Mitt hushåll')

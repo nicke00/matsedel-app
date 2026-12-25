@@ -27,7 +27,11 @@ const saveMirror = () => localStorage.setItem(MIRROR_KEY, JSON.stringify(mirror)
 
 // ---------- Mappning mellan appens data och dokument ----------
 // recipes -> recipe:<id>, plan -> plan:<vecka>, shop.status -> shop:<nyckel>, shop.extras -> extra:<id>
-const FAMILIES = ['recipes', 'plan', 'shop'];
+// lists -> list:<id> och item:<id>. Egna listor ("Bara jag") får prefixet own:<användar-id>: och kan bara
+// läsas av ägaren. Det skyddet ligger i supabase/vardag.sql: innan den är körd stannar egna listor i telefonen.
+const FAMILIES = ['recipes', 'plan', 'shop', 'lists'];
+const ownPrefix = () => `own:${currentUserId()}:`;
+const listPrefix = (l) => (!l.own ? '' : meta.vardag ? ownPrefix() : null);
 
 function toDocs(key, value) {
   const out = {};
@@ -38,15 +42,25 @@ function toDocs(key, value) {
     (value?.extras || []).forEach((e) => (out['extra:' + e.id] = e));
     (value?.swaps || []).forEach((e) => (out['swap:' + e.id] = e));
   }
+  if (key === 'lists') {
+    const prefix = {};
+    (value?.lists || []).forEach((l) => { prefix[l.id] = listPrefix(l); if (prefix[l.id] != null) out[prefix[l.id] + 'list:' + l.id] = l; });
+    (value?.items || []).forEach((i) => { if (prefix[i.list] != null) out[prefix[i.list] + 'item:' + i.id] = i; });
+  }
   return out;
 }
 const familyOf = (docKey) =>
-  docKey.startsWith('recipe:') ? 'recipes' : docKey.startsWith('plan:') ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:') || docKey.startsWith('swap:')) ? 'shop' : null;
+  docKey.startsWith('recipe:') ? 'recipes' : docKey.startsWith('plan:') ? 'plan' : (docKey.startsWith('shop:') || docKey.startsWith('extra:') || docKey.startsWith('swap:')) ? 'shop' : /^(own:[^:]*:)?(list|item):/.test(docKey) ? 'lists' : null;
 
 function fromMirror(family) {
   const live = Object.entries(mirror).filter(([k, d]) => familyOf(k) === family && !d.deleted);
   if (family === 'recipes') return live.map(([, d]) => d.data);
   if (family === 'plan') return { weeks: Object.fromEntries(live.map(([k, d]) => [k.slice(5), d.data])) };
+  if (family === 'lists') {
+    const mine = live.filter(([k]) => !k.startsWith('own:') || (meta.vardag && k.startsWith(ownPrefix())));
+    const of = (kind) => mine.filter(([k]) => k.replace(/^own:[^:]*:/, '').startsWith(kind)).map(([, d]) => d.data);
+    return { lists: of('list:'), items: of('item:') };
+  }
   const shop = { status: {}, extras: [], swaps: [] };
   live.forEach(([k, d]) => {
     if (k.startsWith('shop:')) shop.status[k.slice(5)] = d.data.s;
@@ -191,7 +205,7 @@ async function fetchAllDocs(hh, since = null) {
   return out;
 }
 
-const EMPTY = { recipes: [], plan: { weeks: {} }, shop: { status: {}, extras: [], swaps: [] } };
+const EMPTY = { recipes: [], plan: { weeks: {} }, shop: { status: {}, extras: [], swaps: [] }, lists: { lists: [], items: [] } };
 
 // Full avstämning åt båda håll: unionen av telefonens och molnets data.
 // Samma recept på båda sidor: senaste ändring (updatedAt) vinner. Något som aldrig synkats raderas inte.
@@ -205,6 +219,7 @@ async function doReconcile() {
   await exclusive(async () => {
     const hh = meta.household?.id;
     if (!hh) return;
+    await checkVardag();
     const rows = await fetchAllDocs(hh);
     if (meta.household?.id !== hh) return; // bytt hushåll eller utloggad under tiden
     const known = mirror; // det som senast var synkat, plus egna osända ändringar
@@ -229,9 +244,9 @@ async function doReconcile() {
         const take = (d = data) => { next[k] = { data: d, deleted: false, rev: remote?.rev }; meta.dirty[k] = Date.now(); };
         if (!remote) { take(); continue; }
         // raderat på annan enhet; behåll bara recept och planer som aldrig synkats härifrån
-        if (remote.deleted) { if (!known[k] && f !== 'shop') take(); continue; }
+        if (remote.deleted) { if (!known[k] && f !== 'shop' && f !== 'lists') take(); continue; }
         if (JSON.stringify(remote.data) === JSON.stringify(data)) continue;
-        if (f === 'recipes' && (data?.updatedAt || 0) > (remote.data?.updatedAt || 0)) { take(); continue; }
+        if ((f === 'recipes' || f === 'lists') && (data?.updatedAt || 0) > (remote.data?.updatedAt || 0)) { take(); continue; }
         if (f === 'plan' && !known[k] && Array.isArray(remote.data) && Array.isArray(data)) {
           take(remote.data.map((day, i) => {
             const have = new Set((day || []).map((m) => JSON.stringify(m)));
@@ -250,9 +265,42 @@ async function doReconcile() {
 
 // Skriv in den synkade datan i telefonens lagring och rita om appen
 async function showInApp(families) {
-  for (const f of families) await local.set(f, fromMirror(f));
+  for (const f of families) await local.set(f, f === 'lists' ? keepLocalOnly(fromMirror(f), await local.get(f, EMPTY.lists)) : fromMirror(f));
   onRemote([...families]);
 }
+
+// Listor som molnet inte känner till (egna listor innan vardag.sql är körd) finns bara i telefonen och får inte försvinna
+function keepLocalOnly(next, cur) {
+  const have = new Set(next.lists.map((l) => l.id));
+  const lists = (cur.lists || []).filter((l) => {
+    if (have.has(l.id)) return false;
+    const prefix = listPrefix(l);
+    return prefix == null || !mirror[prefix + 'list:' + l.id];
+  });
+  const ids = new Set(lists.map((l) => l.id));
+  return { lists: [...next.lists, ...lists], items: [...next.items, ...(cur.items || []).filter((i) => ids.has(i.list))] };
+}
+
+// Är supabase/vardag.sql körd? Frågas vid varje full avstämning. Vid nätfel behålls det senaste svaret.
+async function checkVardag() {
+  try { meta.vardag = (await api('/rest/v1/rpc/vardag_ready', { method: 'POST', body: {} })) === true; }
+  catch (e) { if (e.status === 404) meta.vardag = false; }
+  if (!meta.vardag) for (const k of Object.keys(meta.dirty)) if (k.startsWith('own:')) delete meta.dirty[k];
+  saveMeta();
+}
+
+// ---------- Listor som delas med länk (supabase/vardag.sql) ----------
+const rpc = (name, body, opts) => api('/rest/v1/rpc/' + name, { method: 'POST', body, ...opts });
+export async function createListLink(listId, edit) {
+  // listan måste finnas i molnet innan den kan delas
+  for (let i = 0; i < 3 && Object.keys(meta.dirty).some((k) => familyOf(k) === 'lists'); i++) await syncNow();
+  const r = await rpc('create_list_link', { p_household: meta.household.id, p_list: listId, p_edit: edit });
+  return { ...r, hh: meta.household.id };
+}
+export const deleteListLink = (listId) => rpc('delete_list_link', { p_household: meta.household.id, p_list: listId });
+// Fungerar utan konto, för den som fått en länk
+export const getSharedList = (token) => rpc('shared_list', { p_token: token }, { auth: false });
+export const putSharedList = (token, items) => rpc('shared_list_put', { p_token: token, p_items: items }, { auth: false });
 
 // Slå ihop ett annat hushåll (som kontot också är med i) in i det nuvarande, och lämna det sedan
 export async function mergeHousehold(otherId) {
@@ -266,8 +314,7 @@ export async function mergeHousehold(otherId) {
   }
   saveMirror(); saveMeta();
   await syncNow();
-  for (const f of FAMILIES) await local.set(f, fromMirror(f));
-  onRemote([...FAMILIES]);
+  await showInApp(FAMILIES);
   await api(`/rest/v1/members?household_id=eq.${otherId}&user_id=eq.${currentUserId()}`, { method: 'DELETE' });
   meta.households = (meta.households || []).filter((h) => h.id !== otherId);
   saveMeta(); onStatus();
@@ -374,6 +421,7 @@ export function syncState() {
   return {
     configured: syncConfigured,
     loggedIn: !!meta.session,
+    vardag: !!meta.vardag, // databasen klarar egna listor och delning med länk
     email: meta.session?.email || '',
     household: meta.household || null,
     pending: Object.keys(meta.dirty).length,
@@ -389,12 +437,13 @@ export function initSync({ localStore, onRemoteChange, onStatusChange }) {
   local = localStore;
   onRemote = onRemoteChange || onRemote;
   onStatus = onStatusChange || onStatus;
-  if (!syncConfigured || !meta.session) return;
-  // Vid start: full avstämning åt båda håll (skapar hushåll om kontot saknar ett)
-  loadHousehold().catch((e) => { lastError = e.message || String(e); onStatus(); if (meta.household) startPolling(); });
+  if (!syncConfigured) return;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') syncNow().catch(() => {});
   });
   window.addEventListener('online', () => syncNow().catch(() => {}));
   window.addEventListener('focus', () => syncNow().catch(() => {})); // datorfönster som får fokus igen
+  if (!meta.session) return;
+  // Vid start: full avstämning åt båda håll (skapar hushåll om kontot saknar ett)
+  loadHousehold().catch((e) => { lastError = e.message || String(e); onStatus(); if (meta.household) startPolling(); });
 }

@@ -2,7 +2,7 @@
 <html lang="sv">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#111413">
   <script>
     // Ljust/mörkt läge före första ritningen (ingen vit blixt). Val: auto | light | dark, sparas bara i den här telefonen.
@@ -23,8 +23,8 @@
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Matsedel">
-  <title>Matsedel</title>
+  <meta name="apple-mobile-web-app-title" content="Vardag">
+  <title>Vardag</title>
   <link rel="manifest" href="manifest.webmanifest">
   <script>
     // Samsung Internet ritar en vit ram runt maskable-ikoner på startskärmen, så där används ett manifest utan maskable.
@@ -53,32 +53,39 @@
       <rect width="512" height="512" rx="116" fill="url(#spBg)"/>
       <circle class="sp-item" cx="186" cy="320" r="34" fill="#ff6b57"/><circle class="sp-item" cx="296" cy="320" r="30" fill="#ffb347"/><circle class="sp-item" cx="232" cy="320" r="26" fill="#5cd699"/>
       <path class="sp-leaf" d="M256 214c0-52 34-86 88-88 2 54-34 88-88 88z" fill="#5cd699"/>
-      <path class="sp-bowl" d="M128 262h256a128 128 0 0 1-256 0z" fill="#f4f7f5" stroke="#f4f7f5" stroke-width="20" stroke-linejoin="round"/></svg><div style="margin-top:24px;font-size:20px;color:#e9edea">Matsedel</div>
+      <path class="sp-bowl" d="M128 262h256a128 128 0 0 1-256 0z" fill="#f4f7f5" stroke="#f4f7f5" stroke-width="20" stroke-linejoin="round"/></svg><div style="margin-top:24px;font-size:20px;color:#e9edea">Vardag</div>
   </div>
   <script>setTimeout(function () { var s = document.getElementById('splash'); if (s) { s.remove(); window.splashDone = true; applyTheme(); } }, 4000);</script>
   <header class="topbar">
-    <h1 id="title">Recept</h1>
+    <button class="top-btn" id="backBtn" aria-label="Tillbaka" hidden><svg class="ic" width="25" height="25" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="title"></h1>
     <div class="topbar-actions" id="topActions"></div>
   </header>
+  <div class="switch" id="subnav" hidden>
+    <button type="button" data-tab="week">Vecka</button><button type="button" data-tab="recipes">Recept</button>
+  </div>
 
   <main id="view" aria-live="polite"></main>
 
+  <!-- Ritas aldrig om, så att tangentbordet står kvar (se setInput i app.js) -->
+  <div class="add-bar" id="addBar" hidden>
+    <div class="suggest" id="suggest" hidden></div>
+    <form id="extraForm"><input id="extraIn" aria-label="Lägg till" autocomplete="off" enterkeyhint="enter" maxlength="200"><button id="addBtn" type="submit" aria-label="Lägg till"></button></form>
+  </div>
+  <div class="guest-bar" id="guestBar" hidden></div>
+
   <nav class="tabbar" role="tablist">
-    <button role="tab" data-tab="recipes" class="active">
-      <svg viewBox="0 0 24 24"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M10 8h5M10 12h5"/></svg>
-      <span>Recept</span>
-    </button>
-    <button role="tab" data-tab="week">
-      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-      <span>Vecka</span>
-    </button>
     <button role="tab" data-tab="shop">
       <svg viewBox="0 0 24 24"><path d="M3 4h2l2.5 11h10.5l2-8H6.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>
       <span>Inköp</span><b class="badge" id="shopBadge" hidden></b>
     </button>
-    <button role="tab" data-tab="community">
-      <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14.5 14.6c.8-.4 1.6-.6 2.5-.6 2.8 0 4.5 2.2 4.5 5"/></svg>
-      <span>Community</span>
+    <button role="tab" data-tab="mat">
+      <svg viewBox="0 0 24 24"><path d="M7 3v7M4 3v4.5a3 3 0 0 0 6 0V3M7 10.5V21M17 21v-7h-3V8c0-3 1.5-5 3-5z"/></svg>
+      <span>Mat</span>
+    </button>
+    <button role="tab" data-tab="lists">
+      <svg viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5 3-3M4 16.5l1.5 1.5 3-3M12 6.5h8M12 16.5h8"/></svg>
+      <span>Listor</span>
     </button>
   </nav>
 

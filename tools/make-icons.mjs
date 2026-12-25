@@ -31,7 +31,7 @@ for (const [w, h, r] of DEVICES) {
   const file = `splash-${w * r}x${h * r}.png`;
   const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: r });
   await p.setContent(`<html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${SPLASH_BG};font-family:-apple-system,system-ui,sans-serif">
-    ${img(svgAny, 104)}<div style="margin-top:24px;font-size:20px;color:#e9edea">Matsedel</div></body></html>`);
+    ${img(svgAny, 104)}<div style="margin-top:24px;font-size:20px;color:#e9edea">Vardag</div></body></html>`);
   await p.screenshot({ path: new URL('../icons/' + file, import.meta.url).pathname });
   await p.close();
   links.push(`  <link rel="apple-touch-startup-image" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)" href="icons/${file}">`);
